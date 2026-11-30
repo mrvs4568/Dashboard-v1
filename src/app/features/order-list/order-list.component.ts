@@ -9,8 +9,14 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatNativeDateModule } from '@angular/material/core';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import {
+  OrderDialogComponent,
+  OrderDialogData,
+  OrderDialogResult
+} from '../../shared/components/order-dialog/order-dialog.component';
 import { OrderService, Order } from '../../core/order.service';
-import { AiService } from '../../core/services/ai.service';
 
 @Component({
   selector: 'app-order-list',
@@ -25,7 +31,9 @@ import { AiService } from '../../core/services/ai.service';
     MatCheckboxModule,
     MatDatepickerModule,
     MatNativeDateModule,
-    MatProgressSpinnerModule
+    MatProgressSpinnerModule,
+    MatDialogModule,
+    MatSnackBarModule
   ],
   template: `
     <div class="order-list-container">
@@ -46,9 +54,9 @@ import { AiService } from '../../core/services/ai.service';
           }
           <div class="search-box">
             <mat-icon>search</mat-icon>
-            <input type="text" placeholder="Search product..." (input)="onSearch($event)" [value]="searchTerm()">
+            <input type="text" placeholder="Search orders..." aria-label="Search orders" (input)="onSearch($event)" [value]="searchTerm()">
           </div>
-          <button class="action-header-btn export-btn" (click)="exportOrders()" matTooltip="Export selected orders">
+          <button class="action-header-btn export-btn" (click)="exportOrders()" matTooltip="Export selected or filtered orders">
             <mat-icon>file_download</mat-icon>
             <span>Export</span>
           </button>
@@ -63,6 +71,23 @@ import { AiService } from '../../core/services/ai.service';
         </div>
       </div>
       
+      <div class="order-summary">
+        @for (item of summaryCards(); track item.label) {
+          <article class="order-summary-card">
+            <div class="summary-info">
+              <span>{{ item.label }}</span>
+              <strong>{{ item.value }}</strong>
+            </div>
+
+            <div class="summary-icon"
+                 [style.background-color]="item.background"
+                 [style.color]="item.color">
+              <mat-icon>{{ item.icon }}</mat-icon>
+            </div>
+          </article>
+        }
+      </div>
+
       <div class="table-card">
         <div class="dashstack-filter-bar">
           <div class="filter-segment icon-seg">
@@ -91,6 +116,23 @@ import { AiService } from '../../core/services/ai.service';
           </div>
         </div>
 
+        <div class="order-toolbar">
+          <span>
+            {{ filteredOrders().length }}
+            {{ filteredOrders().length === 1 ? 'order' : 'orders' }} found
+          </span>
+
+          <select aria-label="Sort orders"
+                  [ngModel]="sortBy()"
+                  (ngModelChange)="setSort($event)">
+            <option value="default">Default Order</option>
+            <option value="newest">Newest First</option>
+            <option value="oldest">Oldest First</option>
+            <option value="name-asc">Customer: A-Z</option>
+            <option value="name-desc">Customer: Z-A</option>
+          </select>
+        </div>
+
         <div class="table-responsive">
           <table class="data-table">
             <thead>
@@ -108,6 +150,7 @@ import { AiService } from '../../core/services/ai.service';
                 <th>DATE</th>
                 <th>TYPE</th>
                 <th>STATUS</th>
+                <th>ACTIONS</th>
               </tr>
             </thead>
             <tbody>
@@ -131,10 +174,126 @@ import { AiService } from '../../core/services/ai.service';
                       </span>
                     </div>
                   </td>
+                  <td>
+                    <div class="action-buttons">
+                      <button type="button"
+                              class="action-btn view"
+                              [attr.aria-label]="'View order ' + order.id"
+                              matTooltip="View Details"
+                              (click)="viewOrder(order)">
+                        <mat-icon>visibility</mat-icon>
+                      </button>
+
+                      <button type="button"
+                              class="action-btn edit"
+                              [attr.aria-label]="'Edit order ' + order.id"
+                              matTooltip="Edit Order"
+                              (click)="editOrder(order)">
+                        <mat-icon>edit</mat-icon>
+                      </button>
+
+                      <button type="button"
+                              class="action-btn delete"
+                              [attr.aria-label]="'Delete order ' + order.id"
+                              matTooltip="Delete Order"
+                              (click)="deleteOrder(order)">
+                        <mat-icon>delete_outline</mat-icon>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="8" class="orders-empty">
+                    No matching orders found.
+                  </td>
                 </tr>
               }
             </tbody>
           </table>
+        </div>
+
+        <div class="mobile-orders">
+          <div class="mobile-selection">
+            <mat-checkbox
+              [checked]="isAllSelected()"
+              [indeterminate]="isPartiallySelected()"
+              (change)="toggleAllSelection($event.checked)">
+              Select all matching orders
+            </mat-checkbox>
+          </div>
+
+          @for (order of paginatedOrders(); track order.id) {
+            <article class="mobile-order-card"
+                     [class.selected]="selectedIds().has(order.id)">
+
+              <div class="mobile-order-header">
+                <div>
+                  <span class="mobile-order-id">{{ order.id }}</span>
+                  <h3>{{ order.name }}</h3>
+                </div>
+
+                <mat-checkbox
+                  [attr.aria-label]="'Select order ' + order.id"
+                  [checked]="selectedIds().has(order.id)"
+                  (change)="toggleSelection(order.id)">
+                </mat-checkbox>
+              </div>
+
+              <div class="mobile-order-details">
+                <div class="mobile-detail full-width">
+                  <span>Address</span>
+                  <strong>{{ order.address }}</strong>
+                </div>
+
+                <div class="mobile-detail">
+                  <span>Order Date</span>
+                  <strong>{{ order.date }}</strong>
+                </div>
+
+                <div class="mobile-detail">
+                  <span>Order Type</span>
+                  <strong>{{ order.type }}</strong>
+                </div>
+
+                <div class="mobile-detail full-width">
+                  <span>Status</span>
+                  <div class="status-badge"
+                       [class]="order.status.toLowerCase().replace(' ', '-')">
+                    {{ order.status }}
+                  </div>
+                </div>
+              </div>
+
+              <div class="mobile-order-actions">
+                <button type="button"
+                        [attr.aria-label]="'View order ' + order.id"
+                        (click)="viewOrder(order)">
+                  <mat-icon>visibility</mat-icon>
+                  View
+                </button>
+
+                <button type="button"
+                        [attr.aria-label]="'Edit order ' + order.id"
+                        (click)="editOrder(order)">
+                  <mat-icon>edit</mat-icon>
+                  Edit
+                </button>
+
+                <button type="button"
+                        class="mobile-delete"
+                        [attr.aria-label]="'Delete order ' + order.id"
+                        (click)="deleteOrder(order)">
+                  <mat-icon>delete_outline</mat-icon>
+                  Delete
+                </button>
+              </div>
+            </article>
+          } @empty {
+            <div class="orders-empty">
+              No matching orders found.
+            </div>
+          }
         </div>
 
         <!-- Multi-select Filter Menus -->
@@ -190,7 +349,7 @@ import { AiService } from '../../core/services/ai.service';
         
         <div class="table-footer">
           <div class="footer-info">
-            Showing {{startIndex() + 1}}-{{endIndex()}} of {{filteredOrders().length}} entries
+            Showing {{filteredOrders().length ? startIndex() + 1 : 0}}-{{endIndex()}} of {{filteredOrders().length}} entries
           </div>
           <div class="pagination">
             <button class="page-btn" [disabled]="currentPage() === 1" (click)="prevPage()">
@@ -219,7 +378,7 @@ import { AiService } from '../../core/services/ai.service';
             <div class="ai-header">
               <div class="ai-title-wrap">
                 <mat-icon>auto_awesome</mat-icon>
-                <h2>Smart Insights</h2>
+                <h2>Order Insights</h2>
               </div>
               <button class="close-ai" (click)="toggleAiPanel()">
                 <mat-icon>close</mat-icon>
@@ -230,15 +389,15 @@ import { AiService } from '../../core/services/ai.service';
               @if (isAnalyzing()) {
                 <div class="ai-loading">
                   <mat-spinner diameter="40"></mat-spinner>
-                  <p>AI is analyzing your order data...</p>
+                  <p>Calculating order statistics...</p>
                 </div>
               } @else if (aiAnalysis()) {
-                <div class="ai-analysis-text" [innerHTML]="aiAnalysis()"></div>
+                <div class="ai-analysis-text">{{ aiAnalysis() }}</div>
               } @else {
                 <div class="ai-empty">
                   <mat-icon>query_stats</mat-icon>
                   <h3>No analysis yet</h3>
-                  <p>Click below to generate insights using Gemini AI</p>
+                  <p>Generate statistics from your current local order data.</p>
                   <button class="generate-btn" (click)="generateAnalysis()">
                     Generate Insights
                   </button>
@@ -247,7 +406,7 @@ import { AiService } from '../../core/services/ai.service';
             </div>
 
             <div class="ai-footer">
-              <p>Powered by Gemini AI</p>
+              <p>Local demo analytics</p>
               @if (aiAnalysis() && !isAnalyzing()) {
                 <button class="refresh-btn" (click)="generateAnalysis()">
                   <mat-icon>refresh</mat-icon>
@@ -262,6 +421,397 @@ import { AiService } from '../../core/services/ai.service';
   `,
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
+    .mobile-orders {
+      display: none;
+    }
+
+    .mobile-order-card {
+      padding: 16px;
+      border: 1px solid var(--border-color);
+      background: var(--surface);
+      border-radius: 16px;
+      color: var(--text-main);
+      min-width: 0;
+    }
+
+    .mobile-order-card.selected {
+      border-color: var(--primary);
+      background: rgba(72,128,255,.05);
+    }
+
+    .mobile-order-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .mobile-order-header > div {
+      min-width: 0;
+    }
+
+    .mobile-order-id {
+      font-size: 12px;
+      color: var(--primary);
+      font-weight: 700;
+    }
+
+    .mobile-order-header h3 {
+      font-size: 16px;
+      margin: 6px 0 0;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    .mobile-order-details {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px 12px;
+    }
+
+    .mobile-detail {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .mobile-detail.full-width {
+      grid-column: 1 / -1;
+    }
+
+    .mobile-detail > span {
+      font-size: 12px;
+      opacity: .7;
+    }
+
+    .mobile-detail strong {
+      font-size: 13px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    .mobile-order-actions {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      padding-top: 14px;
+      margin-top: 16px;
+      border-top: 1px solid var(--border-color);
+    }
+
+    .mobile-order-actions button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 8px 4px;
+      min-height: 44px;
+      border: 1px solid var(--border-color);
+      border-radius: 9px;
+      background: var(--bg-color);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .mobile-order-actions .mobile-delete {
+      color: #ef4444;
+    }
+
+    .mobile-order-actions mat-icon {
+      width: 17px;
+      height: 17px;
+      font-size: 17px;
+      flex-shrink: 0;
+    }
+
+    .mobile-selection {
+      color: var(--text-main);
+      font-size: 13px;
+    }
+
+    @container (max-width: 780px) {
+      .table-card .table-responsive {
+        display: none;
+      }
+
+      .table-card .mobile-orders {
+        display: grid;
+        gap: 12px;
+        padding: 0 12px 16px;
+      }
+
+      .order-list-container .table-card {
+        background: transparent;
+        border: none;
+      }
+
+      .mobile-order-card .status-badge {
+        min-width: 0;
+        white-space: normal;
+      }
+    }
+
+    @container (max-width: 500px) {
+      .dashstack-filter-bar .icon-seg,
+      .dashstack-filter-bar .label-seg {
+        display: none;
+      }
+
+      .dashstack-filter-bar .dropdown-seg,
+      .dashstack-filter-bar .reset-seg {
+        flex: 1 1 100%;
+        border-right: none;
+      }
+
+      .order-list-container .order-summary-card {
+        min-height: 126px;
+        box-sizing: border-box;
+      }
+
+      .mobile-order-actions button {
+        flex-wrap: wrap;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+
+
+    .ai-content .ai-analysis-text {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      line-height: 1.8;
+      color: var(--text-main);
+    }
+
+    .ai-sidebar {
+      max-width: 100vw;
+    }
+
+
+    .order-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 8px 16px 20px;
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .order-toolbar select {
+      min-height: 42px;
+      max-width: 100%;
+      padding: 8px 12px;
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      color: var(--text-main);
+      background: var(--surface);
+      font: inherit;
+      cursor: pointer;
+    }
+
+    @container (max-width: 500px) {
+      .order-toolbar select {
+        width: 100%;
+      }
+    }
+
+
+    .orders-empty {
+      padding: 48px 16px !important;
+      text-align: center;
+      color: var(--text-main);
+      opacity: .65;
+    }
+
+    .data-table .action-buttons {
+      display: flex;
+      gap: 6px;
+      flex-wrap: nowrap;
+    }
+
+    .action-buttons .action-btn {
+      min-width: 34px;
+      min-height: 34px;
+    }
+
+    .action-buttons .edit:hover {
+      color: var(--primary);
+      border-color: var(--primary);
+    }
+
+    .action-buttons button:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+
+    :host {
+      display: block;
+      min-width: 0;
+      container-type: inline-size;
+    }
+
+    .order-list-container .order-summary-card {
+      flex-direction: column-reverse;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .order-summary-card .summary-info span {
+      overflow-wrap: normal;
+      word-break: normal;
+    }
+
+    .table-card .dashstack-filter-bar {
+      box-sizing: border-box;
+      width: calc(100% - 32px);
+      margin: 16px;
+      height: auto;
+      flex-wrap: wrap;
+    }
+
+    .dashstack-filter-bar .filter-segment {
+      box-sizing: border-box;
+      min-width: 0;
+      min-height: 48px;
+      padding: 10px 14px;
+      gap: 8px;
+    }
+
+    .dashstack-filter-bar .dropdown-seg {
+      flex: 1 1 140px;
+      justify-content: space-between;
+    }
+
+    .dashstack-filter-bar .reset-seg {
+      flex: 1 1 140px;
+      justify-content: center;
+    }
+
+    .table-responsive .data-table {
+      min-width: 780px;
+    }
+
+    .table-responsive .data-table th,
+    .table-responsive .data-table td {
+      padding: 14px 10px;
+    }
+
+    .data-table .status-badge {
+      min-width: 0;
+      padding: 7px 10px;
+    }
+
+    @container (max-width: 1100px) {
+      .order-list-container .order-summary {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    @container (max-width: 500px) {
+      .order-list-container .order-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .order-list-container .search-box {
+        min-width: 0;
+        width: 100%;
+        box-sizing: border-box;
+      }
+    }
+
+
+    .order-summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .order-summary-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 18px;
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+    }
+
+    .summary-info {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .summary-info span {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      overflow-wrap: anywhere;
+    }
+
+    .summary-info strong {
+      font-size: 28px;
+      line-height: 1.2;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+
+    .summary-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      flex-shrink: 0;
+    }
+
+
+
+    @media (max-width: 640px) {
+      .order-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .order-summary-card {
+        padding: 12px;
+      }
+
+      .summary-info strong {
+        font-size: 24px;
+      }
+
+      .summary-icon {
+        width: 34px;
+        height: 34px;
+      }
+
+      .summary-icon mat-icon {
+        font-size: 20px;
+        width: 20px;
+        height: 20px;
+      }
+    }
+
     .order-list-container {
       padding: 30px;
       animation: fadeIn 0.4s ease-out;
@@ -964,8 +1514,68 @@ import { AiService } from '../../core/services/ai.service';
 })
 export class OrderListComponent {
   orderService = inject(OrderService);
-  aiService = inject(AiService);
   
+  readonly summaryCards = computed(() => {
+    const summary = this.orderService.summary();
+
+    return [
+      {
+        label: 'Total Orders',
+        value: summary.total,
+        icon: 'shopping_bag',
+        color: '#4880FF',
+        background: 'rgba(72,128,255,.14)'
+      },
+      {
+        label: 'Completed',
+        value: summary.completed,
+        icon: 'check_circle',
+        color: '#00B69B',
+        background: 'rgba(0,182,155,.14)'
+      },
+      {
+        label: 'Processing',
+        value: summary.processing,
+        icon: 'sync',
+        color: '#9061F9',
+        background: 'rgba(144,97,249,.14)'
+      },
+      {
+        label: 'Rejected',
+        value: summary.rejected,
+        icon: 'cancel',
+        color: '#EF4444',
+        background: 'rgba(239,68,68,.14)'
+      },
+      {
+        label: 'On Hold',
+        value: summary.onHold,
+        icon: 'pause_circle',
+        color: '#F59E0B',
+        background: 'rgba(245,158,11,.14)'
+      },
+      {
+        label: 'In Transit',
+        value: summary.inTransit,
+        icon: 'local_shipping',
+        color: '#0EA5E9',
+        background: 'rgba(14,165,233,.14)'
+      }
+    ];
+  });
+
+  sortBy = signal('default');
+
+  setSort(value: string): void {
+    if (![
+      'default', 'newest', 'oldest',
+      'name-asc', 'name-desc'
+    ].includes(value)) return;
+
+    this.sortBy.set(value);
+    this.currentPage.set(1);
+  }
+
   searchTerm = signal('');
   selectedStatuses = signal<string[]>([]);
   selectedTypes = signal<string[]>([]);
@@ -998,7 +1608,7 @@ export class OrderListComponent {
   
   filteredOrders = computed(() => {
     let orders = this.orderService.orders();
-    const term = this.searchTerm().toLowerCase();
+    const term = this.searchTerm().trim().toLowerCase();
     const activeStatuses = this.selectedStatuses();
     const activeTypes = this.selectedTypes();
     const activeDate = this.selectedDate();
@@ -1008,7 +1618,10 @@ export class OrderListComponent {
       orders = orders.filter(o => 
         o.name.toLowerCase().includes(term) || 
         o.id.toLowerCase().includes(term) ||
-        o.type.toLowerCase().includes(term)
+        o.type.toLowerCase().includes(term) ||
+        o.address.toLowerCase().includes(term) ||
+        o.status.toLowerCase().includes(term) ||
+        o.date.toLowerCase().includes(term)
       );
     }
 
@@ -1026,10 +1639,37 @@ export class OrderListComponent {
     if (activeDate) {
       const filterDateStr = activeDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       // The dates in service are like '04 Sep 2019'
-      orders = orders.filter(o => o.date === filterDateStr);
+      orders = orders.filter(o => o.date === filterDateStr.replace('Sept', 'Sep'));
     }
 
-    return orders;
+    const sorted = [...orders];
+
+    switch (this.sortBy()) {
+      case 'newest':
+        return sorted.sort((a, b) =>
+          new Date(b.date).getTime() -
+          new Date(a.date).getTime()
+        );
+
+      case 'oldest':
+        return sorted.sort((a, b) =>
+          new Date(a.date).getTime() -
+          new Date(b.date).getTime()
+        );
+
+      case 'name-asc':
+        return sorted.sort((a, b) =>
+          a.name.localeCompare(b.name)
+        );
+
+      case 'name-desc':
+        return sorted.sort((a, b) =>
+          b.name.localeCompare(a.name)
+        );
+
+      default:
+        return orders;
+    }
   });
 
   paginatedOrders = computed(() => {
@@ -1038,7 +1678,7 @@ export class OrderListComponent {
     return orders.slice(start, start + this.pageSize());
   });
 
-  totalPages = computed(() => Math.ceil(this.filteredOrders().length / this.pageSize()));
+  totalPages = computed(() => Math.max(1, Math.ceil(this.filteredOrders().length / this.pageSize())));
 
   pages = computed(() => {
     const total = this.totalPages();
@@ -1093,6 +1733,8 @@ export class OrderListComponent {
   onSearch(event: Event) {
     const value = (event.target as HTMLInputElement).value;
     this.searchTerm.set(value);
+    this.currentPage.set(1);
+    this.selectedIds.set(new Set());
   }
 
   onTypeMenuOpen() {
@@ -1107,15 +1749,21 @@ export class OrderListComponent {
 
   applyTypes() {
     this.selectedTypes.set([...this.pendingTypes()]);
+    this.currentPage.set(1);
+    this.selectedIds.set(new Set());
   }
 
   toggleStatus(status: string) {
+    this.currentPage.set(1);
+    this.selectedIds.set(new Set());
     this.selectedStatuses.update(current => 
       current.includes(status) ? current.filter(s => s !== status) : [...current, status]
     );
   }
 
   toggleType(type: string) {
+    this.currentPage.set(1);
+    this.selectedIds.set(new Set());
     this.selectedTypes.update(current => 
       current.includes(type) ? current.filter(t => t !== type) : [...current, type]
     );
@@ -1123,44 +1771,225 @@ export class OrderListComponent {
 
   onDateChange(date: Date | null) {
     this.selectedDate.set(date);
-  }
-
-  exportOrders() {
-    if (this.selectedIds().size === 0) {
-      alert('Please select orders to export');
-      return;
-    }
-    console.log('Exporting orders:', Array.from(this.selectedIds()));
-    alert(`Exporting ${this.selectedIds().size} orders to CSV...`);
-  }
-
-  addNewOrder() {
-    const id = '#' + Math.floor(10000 + Math.random() * 90000).toString();
-    const newOrder: Order = {
-      id,
-      name: 'New Customer',
-      address: 'Simulated Address, City',
-      date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
-      type: 'Electronics',
-      status: 'Processing'
-    };
-    this.orderService.addOrder(newOrder);
-  }
-
-  bulkDelete() {
-    if (confirm(`Are you sure you want to delete ${this.selectedIds().size} orders?`)) {
-      this.orderService.bulkDeleteOrders(Array.from(this.selectedIds()));
-      this.selectedIds.set(new Set());
-    }
-  }
-
-  bulkUpdateStatus(status: string) {
-    this.orderService.bulkUpdateStatus(Array.from(this.selectedIds()), status as Order['status']);
+    this.currentPage.set(1);
     this.selectedIds.set(new Set());
   }
 
+  buildOrdersCsv(orders: Order[]): string {
+    const escape = (value: string): string => {
+      let text = String(value);
+
+      // Prevent spreadsheet formula injection.
+      if (/^\s*[=+\-@\t\r\n]/.test(text)) {
+        text = "'" + text;
+      }
+
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+
+    const rows = [
+      ['Order ID', 'Customer Name', 'Address',
+       'Date', 'Type', 'Status'],
+
+      ...orders.map(order => [
+        order.id,
+        order.name,
+        order.address,
+        order.date,
+        order.type,
+        order.status
+      ])
+    ];
+
+    return rows.map(row =>
+      row.map(escape).join(',')
+    ).join('\r\n');
+  }
+
+  exportOrders(): void {
+    const selected = this.selectedIds();
+
+    const orders = selected.size
+      ? this.orderService.orders().filter(
+          order => selected.has(order.id)
+        )
+      : this.filteredOrders();
+
+    if (!orders.length) {
+      this.notify('No orders available to export.');
+      return;
+    }
+
+    const csv = this.buildOrdersCsv(orders);
+
+    const blob = new Blob(
+      ['\uFEFF', csv],
+      { type: 'text/csv;charset=utf-8;' }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+
+    link.href = url;
+    link.download = 'dashstack-orders-' +
+      new Date().toISOString().slice(0, 10) + '.csv';
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    this.notify(orders.length + ' order(s) exported.');
+  }
+
+  private readonly dialog = inject(MatDialog);
+  private readonly snackBar = inject(MatSnackBar);
+
+  private notify(message: string): void {
+    this.snackBar.open(message, 'Close', {
+      duration: 3000
+    });
+  }
+
+  private openOrderDialog(data: OrderDialogData) {
+    return this.dialog.open<
+      OrderDialogComponent,
+      OrderDialogData,
+      OrderDialogResult | boolean
+    >(OrderDialogComponent, {
+      data,
+      width: data.mode === 'delete' ? '440px' : '560px',
+      maxWidth: 'calc(100vw - 24px)',
+      maxHeight: '90dvh',
+      autoFocus: 'first-tabbable',
+      restoreFocus: true
+    }).afterClosed();
+  }
+
+  addNewOrder(): void {
+    this.openOrderDialog({
+      mode: 'add'
+    }).subscribe(result => {
+      if (!result || typeof result === 'boolean') return;
+
+      const created = this.orderService.createOrder(result);
+
+      if (!created) {
+        this.notify('Unable to create order.');
+        return;
+      }
+
+      this.resetFilters();
+      this.currentPage.set(1);
+      this.selectedIds.set(new Set());
+      this.aiAnalysis.set('');
+
+      this.notify('Order created successfully.');
+    });
+  }
+
+  viewOrder(order: Order): void {
+    this.openOrderDialog({
+      mode: 'view',
+      order
+    });
+  }
+
+  editOrder(order: Order): void {
+    this.openOrderDialog({
+      mode: 'edit',
+      order
+    }).subscribe(result => {
+      if (!result || typeof result === 'boolean') return;
+
+      const saved = this.orderService.updateOrder({
+        ...result,
+        id: order.id
+      });
+
+      if (saved) {
+        this.reconcileOrderState();
+        this.aiAnalysis.set('');
+      }
+
+      this.notify(saved
+        ? 'Order updated successfully.'
+        : 'Unable to update order.');
+    });
+  }
+
+  deleteOrder(order: Order): void {
+    this.confirmDeletion([order.id], order);
+  }
+
+  bulkDelete(): void {
+    const ids = Array.from(this.selectedIds());
+
+    if (!ids.length) return;
+
+    this.confirmDeletion(ids);
+  }
+
+  private confirmDeletion(ids: string[], order?: Order): void {
+    this.openOrderDialog({
+      mode: 'delete',
+      order,
+      count: ids.length
+    }).subscribe(confirmed => {
+      if (confirmed !== true) return;
+
+      const removed = this.orderService.bulkDeleteOrders(ids);
+
+      this.reconcileOrderState();
+      this.aiAnalysis.set('');
+
+      this.notify(removed
+        ? removed + ' order(s) deleted successfully.'
+        : 'No orders were deleted.');
+    });
+  }
+
+  private reconcileOrderState(): void {
+    const validIds = new Set(
+      this.orderService.orders().map(order => order.id)
+    );
+
+    this.selectedIds.update(ids =>
+      new Set([...ids].filter(id => validIds.has(id)))
+    );
+
+    this.currentPage.set(
+      Math.max(1, Math.min(
+        this.currentPage(),
+        this.totalPages()
+      ))
+    );
+  }
+
+  bulkUpdateStatus(status: string) {
+    const updated = this.orderService.bulkUpdateStatus(
+      Array.from(this.selectedIds()),
+      status as Order['status']
+    );
+
+    if (!updated) {
+      this.notify('No orders were updated.');
+      return;
+    }
+
+    this.selectedIds.set(new Set());
+    this.reconcileOrderState();
+    this.aiAnalysis.set('');
+
+    this.notify(updated + ' order(s) updated successfully.');
+  }
+
   setPage(page: number) {
-    this.currentPage.set(page);
+    if (Number.isInteger(page) &&
+        page >= 1 && page <= this.totalPages()) {
+      this.currentPage.set(page);
+    }
   }
 
   nextPage() {
@@ -1180,20 +2009,93 @@ export class OrderListComponent {
     this.showAiPanel.update(v => !v);
   }
 
-  async generateAnalysis() {
-    this.isAnalyzing.set(true);
-    try {
-      const result = await this.aiService.analyzeOrders(this.orderService.orders());
-      this.aiAnalysis.set(result);
-    } finally {
-      this.isAnalyzing.set(false);
+  generateAnalysis(): void {
+    const summary = this.orderService.summary();
+    const orders = this.orderService.orders();
+
+    if (!summary.total) {
+      this.aiAnalysis.set(
+        'No orders available for analysis.'
+      );
+      return;
     }
+
+    const completionRate = (
+      summary.completed / summary.total * 100
+    ).toFixed(1);
+
+    const rejectionRate = (
+      summary.rejected / summary.total * 100
+    ).toFixed(1);
+
+    const pending = summary.processing +
+      summary.onHold + summary.inTransit;
+
+    const categories = new Map<string, number>();
+
+    for (const order of orders) {
+      categories.set(
+        order.type,
+        (categories.get(order.type) || 0) + 1
+      );
+    }
+
+    const ranked = [...categories.entries()]
+      .sort((a, b) => b[1] - a[1] ||
+        a[0].localeCompare(b[0]));
+
+    const highestCount = ranked[0]?.[1] || 0;
+
+    const topCategories = ranked
+      .filter(item => item[1] === highestCount)
+      .map(item => item[0])
+      .join(', ');
+
+    this.aiAnalysis.set([
+      'ORDER PERFORMANCE',
+      '',
+      'Total orders: ' + summary.total,
+      'Completed orders: ' + summary.completed,
+      'Completion rate: ' + completionRate + '%',
+      'Rejection rate: ' + rejectionRate + '%',
+      '',
+      'ORDER STATUS',
+      '',
+      'Processing: ' + summary.processing,
+      'On Hold: ' + summary.onHold,
+      'In Transit: ' + summary.inTransit,
+      'Rejected: ' + summary.rejected,
+      'Pending orders: ' + pending,
+      '',
+      'CATEGORY PERFORMANCE',
+      '',
+      'Leading categories: ' + topCategories,
+      'Orders per leading category: ' + highestCount,
+      '',
+      'RECOMMENDATIONS',
+      '',
+      summary.onHold > 0
+        ? 'Review orders currently on hold.'
+        : 'No orders are currently on hold.',
+      summary.processing > 0
+        ? 'Review pending processing orders.'
+        : 'No orders are awaiting processing.',
+      summary.rejected > 0
+        ? 'Review rejected orders for recurring issues.'
+        : 'No rejected orders recorded.',
+      '',
+      'Calculated locally from demo order records.'
+    ].join('\n'));
   }
 
   resetFilters() {
+    this.sortBy.set('default');
     this.searchTerm.set('');
     this.selectedStatuses.set([]);
     this.selectedTypes.set([]);
     this.selectedDate.set(null);
+    this.pendingTypes.set([]);
+    this.currentPage.set(1);
+    this.selectedIds.set(new Set());
   }
 }
