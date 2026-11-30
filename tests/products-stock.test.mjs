@@ -805,3 +805,302 @@ test('Stock: migration preserves custom uploaded images', () => {
     customImage
   );
 });
+
+function createActualCart(service) {
+  const Service = loadClass(
+    'src/app/core/cart.service.ts',
+    'CartService',
+    {
+      './product.service': {
+        ProductService: service
+      }
+    }
+  );
+
+  return new Service();
+}
+
+function createProductDetail(id = '1', service = createProducts()) {
+  let routeCallback;
+  const cart = createActualCart(service);
+
+  const paramMap = {
+    pipe() {
+      return this;
+    },
+    subscribe(callback) {
+      routeCallback = callback;
+      callback({ get: () => id });
+    }
+  };
+
+  const Component = loadClass(
+    'src/app/features/products/product-detail.component.ts',
+    'ProductDetailComponent',
+    {
+      ...popupDependencies,
+      '@angular/router': {
+        ActivatedRoute: { paramMap }
+      },
+      '@angular/core/rxjs-interop': {
+        takeUntilDestroyed: () => source => source
+      },
+      '../../core/product.service': {
+        ProductService: service
+      },
+      '../../core/cart.service': {
+        CartService: cart
+      }
+    }
+  );
+
+  const component = new Component();
+  component.ngOnInit();
+
+  return {
+    component,
+    service,
+    cart,
+    navigate: id => routeCallback({ get: () => id })
+  };
+}
+
+function createFavoritesComponent(service = createProducts()) {
+  const cart = createActualCart(service);
+
+  const Component = loadClass(
+    'src/app/features/favorites/favorites.component.ts',
+    'FavoritesComponent',
+    {
+      ...popupDependencies,
+      '../../core/product.service': {
+        ProductService: service
+      },
+      '../../core/cart.service': {
+        CartService: cart
+      }
+    }
+  );
+
+  return {
+    component: new Component(),
+    service,
+    cart
+  };
+}
+
+test('Product Details: valid ID loads correct product', () => {
+  const { component } = createProductDetail('1');
+
+  assert.equal(component.product().id, 1);
+  assert.equal(component.product().name, 'Apple Watch Series 4');
+  assert.equal(component.quantity(), 1);
+});
+
+test('Product Details: invalid IDs remain safe', () => {
+  const { component, navigate } = createProductDetail();
+
+  for (const id of [
+    null, '', 'abc', '0', '-1', '1.5',
+    '1e0', '999999', '9007199254740992'
+  ]) {
+    navigate(id);
+    assert.equal(component.product(), undefined);
+  }
+});
+
+test('Product Details: route changes reset selection', () => {
+  const { component, navigate } = createProductDetail();
+
+  component.updateQty(1);
+  component.selectImage(component.images()[1]);
+
+  navigate('2');
+
+  assert.equal(component.product().id, 2);
+  assert.equal(component.quantity(), 1);
+  assert.equal(component.activeImage(), component.images()[0]);
+});
+
+test('Product Details: image selection validates gallery', () => {
+  const { component } = createProductDetail();
+  const images = component.images();
+
+  assert.ok(images.length > 1);
+
+  component.selectImage(images[1]);
+  assert.equal(component.activeImage(), images[1]);
+
+  component.selectImage('/invalid-image.png');
+  assert.equal(component.activeImage(), images[1]);
+});
+
+test('Product Details: quantity remains between 1 and 99', () => {
+  const { component } = createProductDetail();
+
+  component.updateQty(-1);
+  assert.equal(component.quantity(), 1);
+
+  for (const delta of [2, 0.5, NaN, Infinity]) {
+    component.updateQty(delta);
+  }
+
+  assert.equal(component.quantity(), 1);
+
+  for (let i = 0; i < 150; i++) {
+    component.updateQty(1);
+  }
+
+  assert.equal(component.quantity(), 99);
+
+  for (let i = 0; i < 150; i++) {
+    component.updateQty(-1);
+  }
+
+  assert.equal(component.quantity(), 1);
+});
+
+test('Product Details: adds selected quantity to real cart', () => {
+  const { component, cart } = createProductDetail();
+
+  component.updateQty(1);
+  component.updateQty(1);
+  component.addToCart();
+
+  assert.equal(cart.itemCount(), 3);
+  assert.equal(cart.subtotalCents(), 36000);
+  assert.match(snackMessages.at(-1), /added to cart/i);
+});
+
+test('Product Details: favorite state follows catalog', () => {
+  const { component, service } = createProductDetail();
+
+  const original = !!component.product().isFavorite;
+
+  component.toggleWishlist();
+
+  assert.equal(component.product().isFavorite, !original);
+
+  service.toggleFavorite(1);
+
+  assert.equal(component.product().isFavorite, original);
+});
+
+test('Product Details: reflects updated catalog price', () => {
+  const { component, service } = createProductDetail();
+
+  assert.equal(service.updateProduct({
+    ...component.product(),
+    price: '$150.00'
+  }), true);
+
+  assert.equal(component.product().price, '$150.00');
+});
+
+test('Product Details: deleted product becomes unavailable', () => {
+  const { component, service, cart } = createProductDetail();
+
+  service.deleteProduct(1);
+
+  assert.equal(component.product(), undefined);
+
+  component.addToCart();
+  assert.equal(cart.itemCount(), 0);
+});
+
+test('Favorites: cancelling actual popup preserves product', () => {
+  const { component, service } = createFavoritesComponent();
+
+  const product = service.products()[0];
+  const originalPrice = product.price;
+  const originalName = product.name;
+
+  component.openEdit(product);
+
+  const popup = createDialog(dialogs.at(-1).config.data);
+
+  popup.price = '$999.00';
+  popup.name = 'Cancelled Name';
+  popup.cancel();
+
+  const current = service.products()
+    .find(item => item.id === product.id);
+
+  assert.equal(current.price, originalPrice);
+  assert.equal(current.name, originalName);
+  assert.equal(snackMessages.length, 0);
+});
+
+test('Favorites: saving actual popup updates catalog', () => {
+  const { component, service } = createFavoritesComponent();
+
+  const product = service.products()[0];
+
+  component.openEdit(product);
+
+  const popup = createDialog(dialogs.at(-1).config.data);
+
+  popup.name = 'Updated Favorite Watch';
+  popup.price = '$135.00';
+  popup.save();
+
+  const current = service.products()
+    .find(item => item.id === product.id);
+
+  assert.equal(current.name, 'Updated Favorite Watch');
+  assert.equal(current.price, '$135.00');
+  assert.equal(current.isFavorite, product.isFavorite);
+});
+
+test('Favorites: adds product to real cart', () => {
+  const { component, service, cart } =
+    createFavoritesComponent();
+
+  component.addToCart(service.products()[0]);
+
+  assert.equal(cart.itemCount(), 1);
+  assert.equal(cart.subtotalCents(), 12000);
+});
+
+test('Favorites: removal does not delete catalog product', () => {
+  const { component, service } = createFavoritesComponent();
+
+  const product = service.products()[0];
+
+  if (!product.isFavorite) {
+    service.toggleFavorite(product.id);
+  }
+
+  const favorite = service.products()
+    .find(item => item.id === product.id);
+
+  component.toggleFavorite(clickEvent, favorite);
+
+  assert.equal(
+    service.favorites().some(item => item.id === product.id),
+    false
+  );
+
+  assert.equal(
+    service.products().some(item => item.id === product.id),
+    true
+  );
+});
+
+test('Favorites: editing synchronizes existing cart price', () => {
+  const { component, service, cart } =
+    createFavoritesComponent();
+
+  const product = service.products()[0];
+
+  component.addToCart(product);
+  component.openEdit(product);
+
+  const popup = createDialog(dialogs.at(-1).config.data);
+
+  popup.price = '$140.00';
+  popup.save();
+
+  assert.equal(cart.itemCount(), 1);
+  assert.equal(cart.subtotalCents(), 14000);
+});
