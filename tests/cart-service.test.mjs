@@ -1,5 +1,5 @@
 import '@angular/compiler';
-import { createEnvironmentInjector } from '@angular/core';
+import { createEnvironmentInjector, signal } from '@angular/core';
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -99,12 +99,12 @@ afterEach(() => {
   }
 });
 
-function createCart() {
+function createCart(catalog = signal([watch, laptop])) {
   const injector = createEnvironmentInjector([
     CartService,
     {
       provide: ProductService,
-      useValue: { products: () => [watch, laptop] }
+      useValue: { products: catalog }
     }
   ], null);
 
@@ -224,4 +224,79 @@ test('cleared cart remains empty after restoration', () => {
   cart.clearCart();
 
   assert.equal(createCart().itemCount(), 0);
+});
+
+
+test('cart synchronizes updated product prices', () => {
+  const catalog = signal([watch, laptop]);
+  const cart = createCart(catalog);
+
+  cart.addToCart(watch, 2);
+
+  catalog.set([
+    { ...watch, price: '$150.00' },
+    laptop
+  ]);
+
+  assert.equal(cart.subtotalCents(), 30000);
+  assert.equal(cart.itemCount(), 2);
+});
+
+test('cart synchronizes updated product names and images', () => {
+  const catalog = signal([watch, laptop]);
+  const cart = createCart(catalog);
+
+  cart.addToCart(watch);
+
+  catalog.set([
+    {
+      ...watch,
+      name: 'Updated Watch',
+      image: '/images/new-watch.jpg'
+    },
+    laptop
+  ]);
+
+  assert.equal(cart.items()[0].name, 'Updated Watch');
+  assert.equal(
+    cart.items()[0].image,
+    '/images/new-watch.jpg'
+  );
+});
+
+test('deleted products disappear from the cart', () => {
+  const catalog = signal([watch, laptop]);
+  const cart = createCart(catalog);
+
+  cart.addToCart(watch);
+  cart.addToCart(laptop);
+
+  catalog.set([laptop]);
+
+  assert.equal(cart.items().length, 1);
+  assert.equal(cart.itemCount(), 1);
+  assert.equal(cart.subtotalCents(), 89900);
+});
+
+test('cart rejects products missing from the catalog', () => {
+  const cart = createCart();
+
+  assert.equal(
+    cart.addToCart({ ...watch, id: 999 }),
+    false
+  );
+
+  assert.equal(cart.itemCount(), 0);
+});
+
+test('cart uses current catalog price instead of stale price', () => {
+  const catalog = signal([
+    { ...watch, price: '$150.00' },
+    laptop
+  ]);
+
+  const cart = createCart(catalog);
+
+  assert.equal(cart.addToCart(watch), true);
+  assert.equal(cart.subtotalCents(), 15000);
 });
