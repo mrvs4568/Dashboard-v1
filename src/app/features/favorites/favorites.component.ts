@@ -1,7 +1,14 @@
 import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 
 import { RouterLink } from '@angular/router';
-import { FormsModule } from '@angular/forms';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { CartService } from '../../core/cart.service';
+import {
+  ProductDialogComponent,
+  ProductDialogData,
+  ProductDialogResult
+} from '../../shared/components/product-dialog/product-dialog.component';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
@@ -10,14 +17,14 @@ import { ProductService, Product } from '../../core/product.service';
 @Component({
   selector: 'app-favorites',
   standalone: true,
-  imports: [RouterLink, MatCardModule, MatIconModule, MatButtonModule, FormsModule],
+  imports: [RouterLink, MatCardModule, MatIconModule, MatButtonModule, MatDialogModule, MatSnackBarModule],
   template: `
     <div class="favorites-container">
       <div class="header-section">
         <h1 class="page-title">Favorites</h1>
-        <button mat-flat-button color="primary" class="add-btn" (click)="addNewProduct()">
+        <button mat-flat-button color="primary" class="add-btn" routerLink="/products">
           <mat-icon>add</mat-icon>
-          Add Favorite Product
+          Browse Products
         </button>
       </div>
 
@@ -34,7 +41,7 @@ import { ProductService, Product } from '../../core/product.service';
         </div>
       } @else {
         <div class="products-grid">
-          @for (product of productService.favorites(); track product) {
+          @for (product of productService.favorites(); track product.id) {
             <div class="product-card">
               <div class="product-image-container">
                 @if (product.badge) {
@@ -44,7 +51,7 @@ import { ProductService, Product } from '../../core/product.service';
                 }
                 <div class="image-slider">
                   <div class="image-wrapper" [style.transform]="'translateX(-' + (product.currentImageIndex || 0) * 100 + '%)'">
-                    @for (img of (product.images || [product.image]); track img) {
+                    @for (img of (product.images?.length ? product.images : [product.image]); track img) {
                       <img [src]="img" [alt]="product.name" class="product-img">
                     }
                   </div>
@@ -52,10 +59,10 @@ import { ProductService, Product } from '../../core/product.service';
                 <!-- Mini Carousel Nav -->
                 @if (product.images && product.images.length > 1) {
                   <div class="mini-nav">
-                    <button class="m-nav-btn prev" (click)="prevProductImg($event, product)">
+                    <button class="m-nav-btn prev" aria-label="Previous image" (click)="prevProductImg($event, product)">
                       <mat-icon>chevron_left</mat-icon>
                     </button>
-                    <button class="m-nav-btn next" (click)="nextProductImg($event, product)">
+                    <button class="m-nav-btn next" aria-label="Next image" (click)="nextProductImg($event, product)">
                       <mat-icon>chevron_right</mat-icon>
                     </button>
                   </div>
@@ -68,39 +75,55 @@ import { ProductService, Product } from '../../core/product.service';
                     }
                   </div>
                 }
-                <button class="favorite-btn active" (click)="toggleFavorite($event, product)" title="Remove from favorites">
+                <button class="favorite-btn active" (click)="toggleFavorite($event, product)" title="Remove from favorites" aria-label="Remove from favorites">
                   <mat-icon>favorite</mat-icon>
                 </button>
               </div>
               <div class="product-content">
-                @if (!product.isEditing) {
-                  <div class="product-info">
-                    <h3 class="product-name">{{product.name}}</h3>
-                    <div class="price-row">
-                      <span class="current-price">{{product.price}}</span>
-                      @if (product.oldPrice) {
-                        <span class="old-price">{{product.oldPrice}}</span>
-                      }
-                    </div>
+                <div class="product-info">
+                  <a class="product-name"
+                     [routerLink]="['/product', product.id]">
+                    {{ product.name }}
+                  </a>
+
+                  <div class="price-row">
+                    <span class="current-price">
+                      {{ product.price }}
+                    </span>
+
+                    @if (product.oldPrice) {
+                      <span class="old-price">
+                        {{ product.oldPrice }}
+                      </span>
+                    }
                   </div>
-                  <div class="product-footer">
-                    <div class="rating">
-                      <mat-icon class="star-icon">star</mat-icon>
-                      <span class="rating-val">{{product.rating}}</span>
-                      <span class="reviews">({{product.reviews}})</span>
-                    </div>
-                    <button mat-flat-button class="edit-btn" (click)="toggleEdit(product)">Edit</button>
-                  </div>
-                } @else {
-                  <div class="edit-mode">
-                    <input class="edit-input" [(ngModel)]="product.name" placeholder="Product Name">
-                    <input class="edit-input" [(ngModel)]="product.price" placeholder="Price">
-                    <div class="edit-actions">
-                      <button class="save-btn" (click)="toggleEdit(product)">Save</button>
-                      <button class="cancel-btn" (click)="toggleEdit(product)">Cancel</button>
-                    </div>
-                  </div>
-                }
+                </div>
+
+                <div class="rating">
+                  <mat-icon class="star-icon">star</mat-icon>
+                  <span>{{ product.rating }}</span>
+                  <span>({{ product.reviews }})</span>
+                </div>
+
+                <div class="favorite-actions">
+                  <a mat-stroked-button
+                     [routerLink]="['/product', product.id]">
+                    View Details
+                  </a>
+
+                  <button mat-stroked-button
+                          (click)="openEdit(product)">
+                    <mat-icon>edit</mat-icon>
+                    Edit
+                  </button>
+
+                  <button mat-flat-button
+                          class="favorite-cart-btn"
+                          (click)="addToCart(product)">
+                    <mat-icon>shopping_cart</mat-icon>
+                    Add to Cart
+                  </button>
+                </div>
               </div>
             </div>
           }
@@ -110,6 +133,78 @@ import { ProductService, Product } from '../../core/product.service';
     `,
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
+    .favorites-container .header-section {
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    .product-card .product-content {
+      flex: 1;
+      min-width: 0;
+    }
+
+    a.product-name {
+      text-decoration: none;
+      overflow-wrap: anywhere;
+    }
+
+    a.product-name:hover {
+      color: var(--primary);
+    }
+
+    .favorite-actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      padding-top: 16px;
+      margin-top: auto;
+    }
+
+    .favorite-actions a,
+    .favorite-actions button {
+      min-width: 0;
+      min-height: 44px;
+      font-size: 12px;
+      padding: 0 8px;
+    }
+
+    .favorite-actions .favorite-cart-btn {
+      grid-column: 1 / -1;
+      background: #4880ff;
+      color: white;
+    }
+
+    .product-card:focus-within .mini-nav {
+      opacity: 1;
+    }
+
+    @media (hover: none) {
+      .product-card .mini-nav {
+        opacity: 1;
+      }
+    }
+
+    @media (max-width: 580px) {
+      .favorites-container .header-section {
+        align-items: flex-start;
+      }
+
+      .favorites-container .empty-state {
+        padding: 40px 16px;
+      }
+
+      .favorites-container .products-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+
     .favorites-container {
       display: flex;
       flex-direction: column;
@@ -475,21 +570,73 @@ import { ProductService, Product } from '../../core/product.service';
 export class FavoritesComponent {
   productService = inject(ProductService);
 
-  addNewProduct() {
-    this.productService.addProduct({
-      name: 'New Favorite Product',
-      price: '$0.00',
-      category: 'Other',
-      isEditing: true,
-      isFavorite: true
+  private readonly dialog = inject(MatDialog);
+  private readonly snackBar = inject(MatSnackBar);
+  private readonly cartService = inject(CartService);
+
+  openEdit(product: Product): void {
+    const data: ProductDialogData = {
+      mode: 'edit',
+      name: product.name,
+      category: product.category,
+      price: product.price,
+      image: product.image
+    };
+
+    this.dialog.open<
+      ProductDialogComponent,
+      ProductDialogData,
+      ProductDialogResult
+    >(ProductDialogComponent, {
+      data,
+      width: '560px',
+      maxWidth: 'calc(100vw - 24px)',
+      maxHeight: '90dvh',
+      autoFocus: 'first-tabbable',
+      restoreFocus: true
+    }).afterClosed().subscribe(result => {
+      if (!result) return;
+
+      const existing = this.productService.products()
+        .find(item => item.id === product.id);
+
+      if (!existing) {
+        this.notify('Product is no longer available.');
+        return;
+      }
+
+      const saved = this.productService.updateProduct({
+        ...existing,
+        name: result.name,
+        category: result.category,
+        price: result.price,
+        image: result.image,
+        ...(existing.image !== result.image
+          ? {
+              images: [result.image],
+              currentImageIndex: 0
+            }
+          : {})
+      });
+
+      this.notify(saved
+        ? 'Product updated successfully.'
+        : 'Unable to update product.');
     });
   }
 
-  toggleEdit(product: Product) {
-    product.isEditing = !product.isEditing;
-    if (!product.isEditing) {
-      this.productService.updateProduct(product);
-    }
+  addToCart(product: Product): void {
+    const added = this.cartService.addToCart(product, 1);
+
+    this.notify(added
+      ? product.name + ' added to cart.'
+      : 'Unable to add product. Check quantity and price.');
+  }
+
+  private notify(message: string): void {
+    this.snackBar.open(message, 'Close', {
+      duration: 3000
+    });
   }
 
   toggleFavorite(event: Event, product: Product) {

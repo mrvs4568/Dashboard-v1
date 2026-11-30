@@ -1,4 +1,5 @@
-import { Component, inject, signal, computed, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, signal, computed, OnInit, DestroyRef, ChangeDetectionStrategy } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
@@ -24,16 +25,18 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
           <!-- Image Gallery -->
           <div class="image-gallery">
             <div class="main-image-card shadow-premium">
-              <img [src]="activeImage()" [alt]="$safeNavigationMigration(product()?.name)" class="main-img">
+              <img [src]="activeImage()" [alt]="product()?.name || 'Product image'" class="main-img">
             </div>
             <div class="thumbnail-list">
-              @for (img of images(); track img) {
-                <div
+              @for (img of images(); track $index) {
+                <button type="button"
                   class="thumb-item shadow-sm"
                   [class.active]="activeImage() === img"
-                  (click)="activeImage.set(img)">
-                  <img [src]="img" alt="Thumbnail">
-                </div>
+                  [attr.aria-pressed]="activeImage() === img"
+                  [attr.aria-label]="'View product image ' + ($index + 1)"
+                  (click)="selectImage(img)">
+                  <img [src]="img" alt="">
+                </button>
               }
             </div>
           </div>
@@ -57,29 +60,39 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
                 <span class="old-price">{{ product()?.oldPrice }}</span>
               }
             </div>
-            <p class="description">{{ product()?.description || 'No description available for this premium product. Experience the pinnacle of design and functionality.' }}</p>
+            <p class="description">{{ product()?.description || 'No product description available.' }}</p>
             <div class="action-row">
               <div class="quantity-picker">
-                <button (click)="updateQty(-1)"><mat-icon>remove</mat-icon></button>
+                <button type="button"
+                  aria-label="Decrease quantity"
+                  [disabled]="quantity() <= 1"
+                  (click)="updateQty(-1)"><mat-icon>remove</mat-icon></button>
                 <span>{{ quantity() }}</span>
-                <button (click)="updateQty(1)"><mat-icon>add</mat-icon></button>
+                <button type="button"
+                  aria-label="Increase quantity"
+                  [disabled]="quantity() >= 99"
+                  (click)="updateQty(1)"><mat-icon>add</mat-icon></button>
               </div>
               <button mat-flat-button color="primary" class="add-to-cart" (click)="addToCart()">
                 <mat-icon>shopping_cart</mat-icon>
                 Add to Cart
               </button>
-              <button class="wishlist-btn" [class.active]="product()?.isFavorite" (click)="toggleWishlist()">
+              <button class="wishlist-btn"
+                  type="button"
+                  [attr.aria-pressed]="!!product()?.isFavorite"
+                  [attr.aria-label]="product()?.isFavorite ? 'Remove from favorites' : 'Add to favorites'"
+                  [class.active]="product()?.isFavorite" (click)="toggleWishlist()">
                 <mat-icon>{{ product()?.isFavorite ? 'favorite' : 'favorite_border' }}</mat-icon>
               </button>
             </div>
             <div class="meta-info">
               <div class="meta-item">
                 <mat-icon>verified</mat-icon>
-                <span>1 Year Warranty</span>
+                <span>Demo warranty information</span>
               </div>
               <div class="meta-item">
                 <mat-icon>local_shipping</mat-icon>
-                <span>Free Delivery in 2-3 business days</span>
+                <span>Demo delivery information</span>
               </div>
             </div>
           </div>
@@ -127,7 +140,7 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
                     <div class="empty-state">
                       <mat-icon>rate_review</mat-icon>
                       <h3>No reviews yet</h3>
-                      <p>Be the first to review this product!</p>
+                      <p>No customer reviews are available for this product.</p>
                     </div>
                   }
                 </div>
@@ -136,10 +149,57 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
           </mat-tab-group>
         </div>
       </div>
+    } @else {
+      <div class="detail-container">
+        <div class="empty-state">
+          <mat-icon>inventory_2</mat-icon>
+          <h3>Product not found</h3>
+          <p>This product may have been removed or is unavailable.</p>
+          <a mat-flat-button routerLink="/products">
+            Browse Products
+          </a>
+        </div>
+      </div>
     }
     `,
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
+    .image-gallery,
+    .product-info-panel {
+      min-width: 0;
+    }
+
+    .product-title {
+      overflow-wrap: anywhere;
+    }
+
+    .thumbnail-list button.thumb-item {
+      padding: 0;
+      background: var(--surface);
+    }
+
+    .thumbnail-list button:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: -3px;
+    }
+
+    .quantity-picker button:disabled {
+      opacity: .35;
+      cursor: not-allowed;
+    }
+
+    .rating-row,
+    .price-box {
+      flex-wrap: wrap;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+
     .detail-container {
       padding: 40px;
       max-width: 1200px;
@@ -549,30 +609,73 @@ export class ProductDetailComponent implements OnInit {
   private cartService = inject(CartService);
   private snackBar = inject(MatSnackBar);
 
-  product = signal<Product | undefined>(undefined);
-  activeImage = signal<string>('');
-  quantity = signal(1);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly productId = signal<number | null>(null);
+  private readonly selectedImage = signal<string | null>(null);
 
-  images = computed(() => {
+  readonly product = computed<Product | undefined>(() =>
+    this.productService.products().find(
+      p => p.id === this.productId()
+    )
+  );
+
+  readonly quantity = signal(1);
+
+  readonly images = computed(() => {
     const p = this.product();
     if (!p) return [];
-    return p.images || [p.image];
+
+    const images = [...new Set(
+      [p.image, ...(p.images || [])].filter(Boolean)
+    )];
+
+    return images.length
+      ? images
+      : ['/images/products/product-placeholder.svg'];
   });
 
-  ngOnInit() {
-    const id = this.route.snapshot.paramMap.get('id');
-    if (id) {
-      const foundProduct = this.productService.products().find(p => p.id === Number(id));
-      if (foundProduct) {
-        this.product.set(foundProduct);
-        this.activeImage.set(foundProduct.image);
-      }
+  readonly activeImage = computed(() => {
+    const selected = this.selectedImage();
+    const images = this.images();
+
+    return selected && images.includes(selected)
+      ? selected
+      : images[0] || '/images/products/product-placeholder.svg';
+  });
+
+  selectImage(image: string): void {
+    if (this.images().includes(image)) {
+      this.selectedImage.set(image);
     }
   }
 
-  updateQty(delta: number) {
-    const newVal = this.quantity() + delta;
-    if (newVal >= 1 && newVal <= 99) this.quantity.set(newVal);
+  ngOnInit(): void {
+    this.route.paramMap
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(params => {
+        const raw = params.get('id');
+        const id = Number(raw);
+
+        this.productId.set(
+          raw && /^[1-9][0-9]*$/.test(raw)
+            && Number.isSafeInteger(id)
+            ? id
+            : null
+        );
+
+        this.quantity.set(1);
+        this.selectedImage.set(null);
+      });
+  }
+
+  updateQty(delta: number): void {
+    if (delta !== -1 && delta !== 1) return;
+
+    const next = this.quantity() + delta;
+
+    if (next >= 1 && next <= 99) {
+      this.quantity.set(next);
+    }
   }
 
   addToCart(): void {
@@ -602,7 +705,7 @@ export class ProductDetailComponent implements OnInit {
     const prod = this.product();
     if (prod) {
       this.productService.toggleFavorite(prod.id);
-      this.product.update(p => p ? { ...p, isFavorite: !p.isFavorite } : p);
+
     }
   }
 }
