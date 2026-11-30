@@ -1,6 +1,7 @@
-import { Component, inject, computed, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, computed, signal, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
@@ -18,23 +19,52 @@ import { NotificationService } from '../../core/services/notification.service';
   selector: 'app-dashboard',
   standalone: true,
   imports: [
-    CommonModule, 
-    MatCardModule, 
-    MatIconModule, 
+    CommonModule,
+    RouterLink,
+    MatCardModule,
+    MatIconModule,
     MatDialogModule,
-    BaseChartDirective, 
-    StatCardComponent, 
-    CdkDropList, 
-    CdkDrag, 
+    BaseChartDirective,
+    StatCardComponent,
+    CdkDropList,
+    CdkDrag,
     CdkDragHandle,
     CdkDragPlaceholder
   ],
   template: `
     <div class="dashboard-container">
       <div class="header-row">
-        <h1 class="page-title">Dashboard</h1>
+
+<h1 class="page-title">Dashboard</h1>
+<div class="dashboard-actions">
+  <button type="button" (click)="downloadReport()">
+    <mat-icon>download</mat-icon>
+    Export CSV
+  </button>
+  <select #widgetSelect aria-label="Select dashboard widget">
+    <option value="">Select Widget</option>
+    @for (widget of availableWidgets; track widget.id) {
+      <option [value]="widget.id"
+              [disabled]="rowWidgets.includes(widget.id)">
+        {{ widget.label }}
+      </option>
+    }
+  </select>
+  <button type="button"
+          [disabled]="!widgetSelect.value"
+          (click)="addWidget(widgetSelect.value); widgetSelect.value = ''">
+    <mat-icon>add</mat-icon>
+    Add Widget
+  </button>
+  <button type="button" (click)="resetLayout()">
+    <mat-icon>restart_alt</mat-icon>
+    Reset Layout
+  </button>
+</div>
+
       </div>
 
+      <p class="snapshot-label">Demo KPI Snapshot · Monthly Overview</p>
       <div class="stats-grid" cdkDropList cdkDropListOrientation="horizontal" (cdkDropListDropped)="onStatsDrop($event)">
         @for (stat of stats; track stat.label) {
           <app-stat-card
@@ -62,9 +92,25 @@ import { NotificationService } from '../../core/services/notification.service';
                 </div>
                 <div class="card-header">
                   <h4 class="card-title">Sales Analytics</h4>
+<div class="chart-controls">
+  <select aria-label="Sales chart period"
+          [value]="chartPeriod()"
+          (change)="setChartPeriod($any($event.target).value)">
+    <option value="month">1 Month</option>
+    <option value="quarter">3 Months</option>
+    <option value="half">6 Months</option>
+    <option value="year">12 Months</option>
+  </select>
+  <button type="button"
+          [attr.aria-pressed]="compareEnabled()"
+          [class.active]="compareEnabled()"
+          (click)="compareEnabled.update(value => !value)">
+    Compare
+  </button>
+</div>
                   <div class="legend-row">
                     <span class="legend-dot"></span>
-                    <span class="legend-text">Real-time Updates (30s)</span>
+                    <span class="legend-text">Demo Updates (30s)</span>
                   </div>
                 </div>
                 <div class="chart-wrapper">
@@ -74,7 +120,15 @@ import { NotificationService } from '../../core/services/notification.service';
                     [type]="'line'">
                   </canvas>
                 </div>
-                <div class="drag-placeholder" *cdkDragPlaceholder></div>
+
+<button type="button"
+        class="remove-widget-btn"
+        aria-label="Remove widget"
+        (click)="removeWidget(widgetId)">
+  <mat-icon>close</mat-icon>
+</button>
+<div class="drag-placeholder" *cdkDragPlaceholder></div>
+
               </mat-card>
             }
             <!-- Recent Orders Widget -->
@@ -104,8 +158,16 @@ import { NotificationService } from '../../core/services/notification.service';
                     </div>
                   }
                 </div>
-                <button class="view-all-btn">View All Orders</button>
-                <div class="drag-placeholder" *cdkDragPlaceholder></div>
+                <button type="button" class="view-all-btn" routerLink="/orders">View All Orders</button>
+
+<button type="button"
+        class="remove-widget-btn"
+        aria-label="Remove widget"
+        (click)="removeWidget(widgetId)">
+  <mat-icon>close</mat-icon>
+</button>
+<div class="drag-placeholder" *cdkDragPlaceholder></div>
+
               </mat-card>
             }
             <!-- Notifications Widget -->
@@ -118,7 +180,7 @@ import { NotificationService } from '../../core/services/notification.service';
                   <h4 class="card-title">Recent Activity</h4>
                 </div>
                 <div class="activity-list">
-                  @for (n of notifications(); track n.timestamp) {
+                  @for (n of notifications(); track n.id) {
                     <div class="activity-item">
                       <div class="activity-icon" [class]="n.type">
                         <mat-icon>{{ n.type === 'stock' ? 'inventory_2' : (n.type === 'order' ? 'shopping_cart' : (n.type === 'alert' ? 'warning' : 'info')) }}</mat-icon>
@@ -137,9 +199,17 @@ import { NotificationService } from '../../core/services/notification.service';
                   }
                 </div>
                 @if (notifications().length > 0) {
-                  <button class="view-all-btn">Clear Recent</button>
+                  <button type="button" class="view-all-btn" (click)="notificationService.clearAll()">Clear Recent</button>
                 }
-                <div class="drag-placeholder" *cdkDragPlaceholder></div>
+
+<button type="button"
+        class="remove-widget-btn"
+        aria-label="Remove widget"
+        (click)="removeWidget(widgetId)">
+  <mat-icon>close</mat-icon>
+</button>
+<div class="drag-placeholder" *cdkDragPlaceholder></div>
+
               </mat-card>
             }
           }
@@ -154,7 +224,15 @@ import { NotificationService } from '../../core/services/notification.service';
                   <div class="activity-item"><div class="activity-icon info"><mat-icon>inventory</mat-icon></div><div class="activity-content"><p class="activity-title">Warehouse A</p><p class="activity-time">85% Capacity</p></div></div>
                   <div class="activity-item"><div class="activity-icon info"><mat-icon>inventory</mat-icon></div><div class="activity-content"><p class="activity-title">Warehouse B</p><p class="activity-time">42% Capacity</p></div></div>
                 </div>
-                <div class="drag-placeholder" *cdkDragPlaceholder></div>
+
+<button type="button"
+        class="remove-widget-btn"
+        aria-label="Remove widget"
+        (click)="removeWidget(widgetId)">
+  <mat-icon>close</mat-icon>
+</button>
+<div class="drag-placeholder" *cdkDragPlaceholder></div>
+
               </mat-card>
             }
             @case ('satisfaction') {
@@ -165,7 +243,15 @@ import { NotificationService } from '../../core/services/notification.service';
                   <mat-icon style="color: #00B69B">sentiment_very_satisfied</mat-icon>
                   <p>98% Positive Feedback</p>
                 </div>
-                <div class="drag-placeholder" *cdkDragPlaceholder></div>
+
+<button type="button"
+        class="remove-widget-btn"
+        aria-label="Remove widget"
+        (click)="removeWidget(widgetId)">
+  <mat-icon>close</mat-icon>
+</button>
+<div class="drag-placeholder" *cdkDragPlaceholder></div>
+
               </mat-card>
             }
             @case ('tasks') {
@@ -176,7 +262,15 @@ import { NotificationService } from '../../core/services/notification.service';
                   <div class="activity-item"><div class="activity-content"><p class="activity-title">Review Q3 Reports</p><p class="activity-time">Due in 2h</p></div></div>
                   <div class="activity-item"><div class="activity-content"><p class="activity-title">Approve Invoices</p><p class="activity-time">Due tomorrow</p></div></div>
                 </div>
-                <div class="drag-placeholder" *cdkDragPlaceholder></div>
+
+<button type="button"
+        class="remove-widget-btn"
+        aria-label="Remove widget"
+        (click)="removeWidget(widgetId)">
+  <mat-icon>close</mat-icon>
+</button>
+<div class="drag-placeholder" *cdkDragPlaceholder></div>
+
               </mat-card>
             }
           }
@@ -227,6 +321,91 @@ import { NotificationService } from '../../core/services/notification.service';
     `,
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
+
+    .dashboard-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .dashboard-actions button,
+    .dashboard-actions select {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 8px 14px;
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text-main);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .dashboard-actions button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .dashboard-actions button:hover:not(:disabled) {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .remove-widget-btn {
+      align-self: flex-end;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      margin-top: 12px;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    .remove-widget-btn:hover {
+      color: #E11D48;
+    }
+
+
+    .chart-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chart-controls select,
+    .chart-controls button {
+      min-height: 32px;
+      padding: 6px 10px;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text-main);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .chart-controls button.active {
+      background: var(--primary);
+      color: white;
+    }
+
+    .analytics-card .card-header {
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .chart-wrapper {
+      min-width: 0;
+    }
+
     .dashboard-container {
       display: flex;
       flex-direction: column;
@@ -522,8 +701,8 @@ import { NotificationService } from '../../core/services/notification.service';
        border-radius: 12px;
        transition: background 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 
-       &:hover { 
-         background: var(--bg-color); 
+       &:hover {
+         background: var(--bg-color);
        }
     }
 
@@ -655,6 +834,123 @@ import { NotificationService } from '../../core/services/notification.service';
       background-position: center;
       background-color: var(--bg-color);
     }
+
+    :host {
+      display: block;
+      min-width: 0;
+      container-type: inline-size;
+    }
+
+    .snapshot-label {
+      margin: 0 0 -12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .stats-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .content-row {
+      grid-template-columns: minmax(0, 2fr)
+                             minmax(0, 1fr)
+                             minmax(0, 1fr);
+    }
+
+    .content-row > mat-card,
+    .stats-grid > app-stat-card,
+    .order-left,
+    .order-info {
+      min-width: 0;
+    }
+
+    .order-owner,
+    .order-desc {
+      overflow-wrap: anywhere;
+    }
+
+    .order-avatar,
+    .status-chip,
+    .activity-icon {
+      flex-shrink: 0;
+    }
+
+    .dashboard-actions select {
+      max-width: 100%;
+    }
+
+    .chart-wrapper {
+      height: 280px;
+      min-height: 250px;
+    }
+
+    .drag-handle {
+      opacity: 0.6;
+    }
+
+    .card-header {
+      padding-right: 32px;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    @container (max-width: 1250px) {
+      .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .content-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @container (max-width: 720px) {
+      .stats-grid,
+      .content-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+      }
+
+      .dashboard-actions {
+        width: 100%;
+      }
+
+      .dashboard-actions button {
+        flex: 1 1 auto;
+        justify-content: center;
+      }
+
+      .dashboard-actions select {
+        flex: 1 1 100%;
+      }
+
+      .chart-wrapper {
+        height: 250px;
+      }
+
+      .order-item {
+        padding: 8px 0;
+        gap: 8px;
+      }
+
+      .status-chip {
+        min-width: 0;
+        padding: 5px 8px;
+        font-size: 10px;
+      }
+
+      .notifications-card {
+        order: initial;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .dashboard-container * {
+        transition: none !important;
+      }
+    }
+
   `]
 })
 export class DashboardComponent {
@@ -665,36 +961,123 @@ export class DashboardComponent {
 
   notifications = this.notificationService.notifications;
 
+
+  private readonly layoutStorageKey = 'dashboard-v1-main-layout';
+
   constructor() {
-    // Initial sample notifications if none exist
-    if (this.notificationService.notifications().length === 0) {
-      this.notificationService.addNotification({
-        title: 'Low Stock Alert',
-        message: 'iPhone 13 Pro is running low on stock (only 2 left).',
-        type: 'stock'
-      });
-      this.notificationService.addNotification({
-        title: 'New Order',
-        message: 'You have a new order from Moni Roy.',
-        type: 'order'
-      });
+    this.restoreLayout();
+  }
+
+  private saveLayout(): void {
+    try {
+      localStorage.setItem(
+        this.layoutStorageKey,
+        JSON.stringify({
+          stats: this.stats.map(stat => stat.label),
+          widgets: this.rowWidgets
+        })
+      );
+    } catch {
+      // Storage may be unavailable.
     }
   }
 
+  private restoreLayout(): void {
+    try {
+      const raw = localStorage.getItem(this.layoutStorageKey);
+      if (!raw) return;
+
+      const saved = JSON.parse(raw);
+
+      if (
+        Array.isArray(saved.stats) &&
+        saved.stats.length === this.stats.length &&
+        new Set(saved.stats).size === this.stats.length &&
+        saved.stats.every((label: unknown) =>
+          this.stats.some(stat => stat.label === label)
+        )
+      ) {
+        this.stats = [...this.stats].sort(
+          (a, b) => saved.stats.indexOf(a.label) -
+                    saved.stats.indexOf(b.label)
+        );
+      }
+
+      const allowed = [
+        'analytics', 'orders', 'activity',
+        'inventory', 'satisfaction', 'tasks'
+      ];
+
+      if (
+        Array.isArray(saved.widgets) &&
+        new Set(saved.widgets).size === saved.widgets.length &&
+        saved.widgets.every((id: unknown) =>
+          typeof id === 'string' && allowed.includes(id)
+        )
+      ) {
+        this.rowWidgets = [...saved.widgets];
+      }
+    } catch {
+      // Keep defaults when stored data is invalid.
+    }
+  }
 
   onStatsDrop(event: CdkDragDrop<any[]>) {
     const newStats = [...this.stats];
     moveItemInArray(newStats, event.previousIndex, event.currentIndex);
     this.stats = newStats;
+    this.saveLayout();
   }
 
   onWidgetDrop(event: CdkDragDrop<string[]>) {
     const newWidgets = [...this.rowWidgets];
     moveItemInArray(newWidgets, event.previousIndex, event.currentIndex);
     this.rowWidgets = newWidgets;
+    this.saveLayout();
   }
 
+
+  readonly availableWidgets = [
+    { id: 'analytics', label: 'Sales Analytics' },
+    { id: 'orders', label: 'Recent Orders' },
+    { id: 'activity', label: 'Recent Activity' },
+    { id: 'inventory', label: 'Inventory Status' },
+    { id: 'satisfaction', label: 'Customer Satisfaction' },
+    { id: 'tasks', label: 'Pending Tasks' }
+  ];
+
   rowWidgets = ['analytics', 'orders', 'activity'];
+
+  addWidget(id: string): void {
+    if (!this.availableWidgets.some(w => w.id === id)) return;
+    if (this.rowWidgets.includes(id)) return;
+
+    this.rowWidgets = [...this.rowWidgets, id];
+    this.saveLayout();
+  }
+
+  removeWidget(id: string): void {
+    this.rowWidgets = this.rowWidgets.filter(w => w !== id);
+    this.saveLayout();
+  }
+
+  resetLayout(): void {
+    this.rowWidgets = ['analytics', 'orders', 'activity'];
+
+    const order = [
+      'Total User',
+      'Total Order',
+      'Total Sales',
+      'Total Pending'
+    ];
+
+    this.stats = [...this.stats].sort(
+      (a, b) => order.indexOf(a.label) - order.indexOf(b.label)
+    );
+
+    this.saveLayout();
+  }
+
 
   stats = [
     { label: 'Total User', value: '40,689', emoji: '👥', iconBg: 'rgba(72, 128, 255, 0.1)', trend: 'up' as const, trendValue: '8.5%' },
@@ -719,9 +1102,88 @@ export class DashboardComponent {
   // Real-time sales data from mock API
   salesData = toSignal(this.dashboardService.getRealTimeSalesData(), { initialValue: [65, 59, 80, 81, 56, 55, 40, 70, 80, 90, 85, 95] });
 
+
+
+  buildCsv(): string {
+    const escape = (value: unknown): string =>
+      '"' + String(value).replace(/"/g, '""') + '"';
+
+    const rows: unknown[][] = [
+      ['Data Type', 'Section', 'Metric', 'Value', 'Previous']
+    ];
+
+    for (const stat of this.stats) {
+      rows.push([
+        'Demo',
+        'KPI Snapshot',
+        stat.label,
+        stat.value,
+        ''
+      ]);
+    }
+
+    const chart = this.lineChartData();
+
+    chart.labels?.forEach((label, index) => {
+      rows.push([
+        'Demo',
+        'Sales Analytics',
+        label,
+        chart.datasets[0].data[index],
+        this.compareEnabled()
+          ? chart.datasets[1]?.data[index] ?? ''
+          : ''
+      ]);
+    });
+
+    return rows.map(row =>
+      row.map(escape).join(',')
+    ).join('\r\n');
+  }
+
+  downloadReport(): void {
+    const blob = new Blob(
+      ['\uFEFF', this.buildCsv()],
+      { type: 'text/csv;charset=utf-8;' }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+
+    link.href = url;
+    link.download = `dashboard-report-${this.chartPeriod()}.csv`;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  chartPeriod = signal<'month' | 'quarter' | 'half' | 'year'>('year');
+  compareEnabled = signal(false);
+
+  setChartPeriod(value: string): void {
+    if (
+      value === 'month' ||
+      value === 'quarter' ||
+      value === 'half' ||
+      value === 'year'
+    ) {
+      this.chartPeriod.set(value);
+    }
+  }
+
+  chartLength = computed(() => ({
+    month: 1,
+    quarter: 3,
+    half: 6,
+    year: 12
+  })[this.chartPeriod()]);
+
   lineChartData = computed<ChartConfiguration<'line'>['data']>(() => {
     const isDark = this.themeService.isDarkMode();
-    const data = this.salesData();
+    const data = this.salesData().slice(-this.chartLength());
     const primaryColor = isDark ? '#60A5FA' : '#2563EB';
 
     return {
@@ -738,9 +1200,19 @@ export class DashboardComponent {
           fill: true,
           tension: 0.4,
           borderWidth: 3
-        }
+        },
+        ...(this.compareEnabled() ? [{
+          data: data.map(value => Math.round(value * 0.9)),
+          label: 'Previous period (demo)',
+          borderColor: '#94A3B8',
+          backgroundColor: 'transparent',
+          borderDash: [6, 4],
+          fill: false,
+          tension: 0.4,
+          borderWidth: 2
+        }] : [])
       ],
-      labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+      labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].slice(-this.chartLength())
     };
   });
 
@@ -754,7 +1226,7 @@ export class DashboardComponent {
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: { display: false },
+        legend: { display: this.compareEnabled() },
         tooltip: {
           backgroundColor: isDark ? '#1E293B' : '#fff',
           titleColor: isDark ? '#F8FAFC' : '#0F172A',
@@ -770,17 +1242,17 @@ export class DashboardComponent {
           beginAtZero: true,
           grid: { color: gridColor },
           border: { display: false },
-          ticks: { 
+          ticks: {
             color: color,
-            font: { size: 10, weight: 600 } 
+            font: { size: 10, weight: 600 }
           }
         },
         x: {
           grid: { display: false },
           border: { display: false },
-          ticks: { 
+          ticks: {
             color: color,
-            font: { size: 10, weight: 600 } 
+            font: { size: 10, weight: 600 }
           }
         }
       }
