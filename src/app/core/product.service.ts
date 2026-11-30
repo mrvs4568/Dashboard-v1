@@ -187,6 +187,98 @@ export class ProductService {
     }
   ]);
 
+
+  private nextProductId = Math.max(
+    0, ...this.productsSignal().map(p => p.id)
+  ) + 1;
+
+
+  private readonly storageKey = 'dashstack-products-v1';
+
+  constructor() {
+    this.restoreProducts();
+  }
+
+  private persistProducts(): void {
+    try {
+      localStorage.setItem(
+        this.storageKey,
+        JSON.stringify({
+          nextId: this.nextProductId,
+          products: this.productsSignal().map(product => ({
+            ...product,
+            isEditing: false
+          }))
+        })
+      );
+    } catch {
+      // Keep in-memory functionality when storage is unavailable.
+    }
+  }
+
+  private restoreProducts(): void {
+    try {
+      const raw = localStorage.getItem(this.storageKey);
+      if (!raw) return;
+
+      const saved = JSON.parse(raw);
+
+      if (!saved || !Array.isArray(saved.products)) return;
+
+      const ids = new Set<number>();
+
+      const valid = saved.products.every((p: Product) => {
+        if (!p ||
+            !Number.isSafeInteger(p.id) ||
+            p.id <= 0 ||
+            ids.has(p.id) ||
+            typeof p.name !== 'string' ||
+            !p.name.trim() ||
+            p.name.length > 120 ||
+            typeof p.category !== 'string' ||
+            !p.category.trim() ||
+            typeof p.image !== 'string' ||
+            this.normalizePrice(p.price) === null ||
+            typeof p.rating !== 'number' ||
+            !Number.isFinite(p.rating) ||
+            p.rating < 0 || p.rating > 5 ||
+            !Number.isSafeInteger(p.reviews) ||
+            p.reviews < 0 ||
+            (p.images !== undefined &&
+              (!Array.isArray(p.images) ||
+                !p.images.every(img => typeof img === 'string')))) {
+          return false;
+        }
+
+        ids.add(p.id);
+        return true;
+      });
+
+      if (!valid) return;
+
+      const restored: Product[] = saved.products.map(
+        (p: Product) => ({
+          ...p,
+          isEditing: false,
+          currentImageIndex: 0
+        })
+      );
+
+      const minimumNextId =
+        Math.max(0, ...restored.map(p => p.id)) + 1;
+
+      this.nextProductId = Math.max(
+        minimumNextId,
+        Number.isSafeInteger(saved.nextId)
+          ? saved.nextId : minimumNextId
+      );
+
+      this.productsSignal.set(restored);
+    } catch {
+      // Invalid or inaccessible storage retains demo defaults.
+    }
+  }
+
   products = this.productsSignal.asReadonly();
 
   favorites = computed(() => this.productsSignal().filter(p => p.isFavorite));
@@ -195,35 +287,103 @@ export class ProductService {
     this.productsSignal.update(products => 
       products.map(p => p.id === productId ? { ...p, isFavorite: !p.isFavorite } : p)
     );
+    this.persistProducts();
   }
 
-  updateProduct(updatedProduct: Product) {
-    this.productsSignal.update(products => 
-      products.map(p => p.id === updatedProduct.id ? updatedProduct : p)
+  normalizePrice(value: string): string | null {
+    if (typeof value !== 'string') return null;
+
+    const cleaned = value.trim().replace(/^[$]/, '').replace(/,/g, '');
+
+    if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
+      return null;
+    }
+
+    const amount = Number(cleaned);
+
+    if (!Number.isFinite(amount) || amount < 0 || amount > 9999999) {
+      return null;
+    }
+
+    return '$' + amount.toFixed(2);
+  }
+
+  updateProduct(updatedProduct: Product): boolean {
+    const name = updatedProduct.name.trim();
+    const price = this.normalizePrice(updatedProduct.price);
+    const category = updatedProduct.category.trim();
+
+    if (!name || name.length > 120 || price === null || !category) {
+      return false;
+    }
+
+    if (!this.productsSignal().some(p => p.id === updatedProduct.id)) {
+      return false;
+    }
+
+    this.productsSignal.update(products =>
+      products.map(p => p.id === updatedProduct.id
+        ? {
+            ...updatedProduct,
+            name,
+            price,
+            category,
+            isEditing: false
+          }
+        : p)
     );
+
+    this.persistProducts();
+    return true;
   }
 
-  addProduct(product: Partial<Product>) {
-    this.productsSignal.update(products => {
-      const newProduct: Product = {
-        id: Math.max(...products.map(p => p.id), 0) + 1,
-        name: product.name || 'New Product',
-        price: product.price || '$0.00',
-        rating: product.rating || 0,
-        reviews: product.reviews || 0,
-        image: product.image || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=400&q=80',
-        category: product.category || 'Other',
-        isFavorite: product.isFavorite || false,
-        ...product
-      } as Product;
-      return [newProduct, ...products];
-    });
+  addProduct(product: Partial<Product>): Product | null {
+    const name = (product.name ?? 'New Product').trim();
+    const price = this.normalizePrice(product.price ?? '$0.00');
+    const category = (product.category ?? 'Other').trim();
+
+    if (!name || name.length > 120 || price === null || !category) {
+      return null;
+    }
+
+    const newProduct: Product = {
+      ...product,
+      id: this.nextProductId++,
+      name,
+      price,
+      category,
+      rating: product.rating ?? 0,
+      reviews: product.reviews ?? 0,
+      image: product.image ||
+        '/images/products/product-placeholder.svg',
+      isFavorite: product.isFavorite ?? false
+    };
+
+    this.productsSignal.update(products =>
+      [newProduct, ...products]
+    );
+
+    this.persistProducts();
+    return newProduct;
+  }
+
+  deleteProduct(productId: number): boolean {
+    if (!this.productsSignal().some(p => p.id === productId)) {
+      return false;
+    }
+
+    this.productsSignal.update(products =>
+      products.filter(p => p.id !== productId)
+    );
+
+    this.persistProducts();
+    return true;
   }
 
   nextImage(productId: number) {
     this.productsSignal.update(products => 
       products.map(p => {
-        if (p.id === productId && p.images) {
+        if (p.id === productId && p.images?.length) {
           const nextIndex = ((p.currentImageIndex || 0) + 1) % p.images.length;
           return { ...p, currentImageIndex: nextIndex };
         }
@@ -235,7 +395,7 @@ export class ProductService {
   prevImage(productId: number) {
     this.productsSignal.update(products => 
       products.map(p => {
-        if (p.id === productId && p.images) {
+        if (p.id === productId && p.images?.length) {
           const prevIndex = ((p.currentImageIndex || 0) - 1 + p.images.length) % p.images.length;
           return { ...p, currentImageIndex: prevIndex };
         }

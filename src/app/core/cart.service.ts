@@ -15,7 +15,34 @@ export class CartService {
   private readonly productService = inject(ProductService);
   private readonly cartItems = signal<CartItem[]>(this.restoreCart());
 
-  readonly items = this.cartItems.asReadonly();
+  readonly items = computed<CartItem[]>(() => {
+    const products = new Map(
+      this.productService.products().map(
+        product => [product.id, product]
+      )
+    );
+
+    return this.cartItems().flatMap(item => {
+      const product = products.get(item.productId);
+
+      if (!product) return [];
+
+      const price = product.price.replace(/[$,]/g, '').trim();
+
+      if (!/^\d+(\.\d{1,2})?$/.test(price)) return [];
+
+      const unitPriceCents = Math.round(Number(price) * 100);
+
+      if (!Number.isSafeInteger(unitPriceCents)) return [];
+
+      return [{
+        ...item,
+        name: product.name,
+        image: product.image,
+        unitPriceCents
+      }];
+    });
+  });
 
   readonly itemCount = computed(() =>
     this.items().reduce((sum, item) => sum + item.quantity, 0)
@@ -31,6 +58,17 @@ export class CartService {
 
   addToCart(product: Product, quantity = 1): boolean {
     if (!this.validQuantity(quantity)) return false;
+
+    const catalogProduct = this.productService.products().find(
+      item => item.id === product.id
+    );
+
+    if (!catalogProduct) return false;
+
+    const suppliedPrice = product.price.replace(/[$,]/g, '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(suppliedPrice)) return false;
+
+    product = catalogProduct;
 
     const price = product.price.replace(/[$,]/g, '').trim();
 

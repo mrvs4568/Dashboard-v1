@@ -1,3 +1,11 @@
+
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import {
+  ProductDialogComponent,
+  ProductDialogData,
+  ProductDialogResult
+} from '../../shared/components/product-dialog/product-dialog.component';
 import { Component, computed, signal, inject, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
@@ -10,7 +18,7 @@ import { ProductService, Product } from '../../core/product.service';
 @Component({
   selector: 'app-products',
   standalone: true,
-  imports: [MatCardModule, MatIconModule, MatButtonModule, FormsModule, RouterModule],
+  imports: [MatDialogModule, MatSnackBarModule, MatCardModule, MatIconModule, MatButtonModule, FormsModule, RouterModule],
   template: `
     <div class="products-container">
       <div class="header-section">
@@ -22,10 +30,13 @@ import { ProductService, Product } from '../../core/product.service';
           </button>
           <div class="search-box">
             <mat-icon>search</mat-icon>
-            <input type="text" placeholder="Search product..." [ngModel]="searchTerm()" (ngModelChange)="updateSearch($event)">
+            <input type="text" aria-label="Search products" placeholder="Search product..." [ngModel]="searchTerm()" (ngModelChange)="updateSearch($event)">
           </div>
         </div>
       </div>
+
+
+
 
       <!-- Categories -->
       <div class="categories-section">
@@ -53,7 +64,7 @@ import { ProductService, Product } from '../../core/product.service';
             <span class="banner-subtitle">{{featuredItems[activeBanner()].subtitle}}</span>
             <h2 class="banner-title" [innerHTML]="featuredItems[activeBanner()].title.replace('\n', '<br>')"></h2>
             <p class="banner-text">{{featuredItems[activeBanner()].text}}</p>
-            <button mat-flat-button color="primary" class="banner-btn">Get Started</button>
+            <button mat-flat-button color="primary" class="banner-btn" (click)="browseProducts()">Get Started</button>
           </div>
 
           <div class="carousel-nav">
@@ -77,10 +88,10 @@ import { ProductService, Product } from '../../core/product.service';
         </mat-card>
       </div>
 
-      <!-- Best Sellers Carousel -->
+      <!-- Popular Products Carousel -->
       <div class="trending-section">
         <div class="section-header">
-          <h2 class="section-title">Best Sellers</h2>
+          <h2 class="section-title">Popular Products</h2>
           <div class="carousel-controls">
             <button class="control-btn" (click)="prevTrending()">
               <mat-icon>chevron_left</mat-icon>
@@ -93,10 +104,10 @@ import { ProductService, Product } from '../../core/product.service';
 
         <div class="trending-carousel">
           <div class="trending-track" [style.transform]="'translateX(-' + (activeTrendingSlide() * 100) + '%)'">
-            @for (slide of trendingSlides(); track slide) {
+            @for (slide of trendingSlides(); track $index) {
               <div class="trending-slide">
                 <div class="trending-grid">
-                  @for (product of slide; track product) {
+                  @for (product of slide; track product.id) {
                     <mat-card class="product-card mini" [routerLink]="['/product', product.id]" style="cursor: pointer;">
                       <div class="product-image-container mini">
                         <img [src]="product.image" [alt]="product.name" class="product-img">
@@ -114,9 +125,28 @@ import { ProductService, Product } from '../../core/product.service';
         </div>
       </div>
 
+
+      <div class="results-summary">
+        <span>{{ filteredProducts().length }} products found</span>
+        <button class="category-btn" (click)="resetFilters()">
+          Reset Filters
+        </button>
+      </div>
+
+      @if (filteredProducts().length === 0) {
+        <div class="empty-products" role="status">
+          <mat-icon>inventory_2</mat-icon>
+          <h3>No products found</h3>
+          <p>Try another search or category.</p>
+          <button class="category-btn" (click)="resetFilters()">
+            Show All Products
+          </button>
+        </div>
+      }
+
       <!-- Products Grid -->
       <div class="products-grid">
-        @for (product of paginatedProducts(); track product) {
+        @for (product of paginatedProducts(); track product.id) {
           <mat-card class="product-card" [routerLink]="['/product', product.id]" style="cursor: pointer;">
             <div class="product-image-container" (click)="$event.stopPropagation()">
               @if (product.badge) {
@@ -148,12 +178,12 @@ import { ProductService, Product } from '../../core/product.service';
                   }
                 </div>
               }
-              <button class="favorite-btn" [class.active]="product.isFavorite" (click)="toggleFavorite($event, product)">
+              <button [attr.aria-label]="product.isFavorite ? 'Remove from favorites' : 'Add to favorites'" [attr.aria-pressed]="!!product.isFavorite" class="favorite-btn" [class.active]="product.isFavorite" (click)="toggleFavorite($event, product)">
                 <mat-icon>{{product.isFavorite ? 'favorite' : 'favorite_border'}}</mat-icon>
               </button>
             </div>
             <div class="product-details">
-              @if (!product.isEditing) {
+
                 <div class="title-row">
                   <h3 class="product-name">{{product.name}}</h3>
                   <div class="rating">
@@ -167,17 +197,12 @@ import { ProductService, Product } from '../../core/product.service';
                     <span class="old-price">{{product.oldPrice}}</span>
                   }
                 </div>
-                <button class="edit-btn" (click)="toggleEdit(product)">Edit Product</button>
-              } @else {
-                <div class="edit-mode">
-                  <input class="edit-input" [(ngModel)]="product.name" placeholder="Product Name">
-                  <input class="edit-input" [(ngModel)]="product.price" placeholder="Price">
-                  <div class="edit-actions">
-                    <button class="save-btn" (click)="toggleEdit(product)">Save</button>
-                    <button class="cancel-btn" (click)="toggleEdit(product)">Cancel</button>
-                  </div>
-                </div>
-              }
+                <button class="edit-btn" (click)="startEdit($event, product)">Edit Product</button>
+                <button class="delete-product-btn"
+                        (click)="deleteProduct($event, product)">
+                  Delete Product
+                </button>
+
             </div>
           </mat-card>
         }
@@ -214,6 +239,118 @@ import { ProductService, Product } from '../../core/product.service';
     `,
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
+    :host {
+      display: block;
+      min-width: 0;
+      container-type: inline-size;
+    }
+
+    .results-summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      color: var(--text-main);
+      font-size: 14px;
+    }
+
+    .empty-products {
+      text-align: center;
+      padding: 32px 16px;
+      color: var(--text-main);
+      border: 1px dashed var(--border-color);
+      border-radius: 12px;
+    }
+
+    .search-box {
+      box-sizing: border-box;
+      max-width: 100%;
+    }
+
+    .categories-section {
+      min-width: 0;
+    }
+
+    .pagination-section, .page-numbers {
+      flex-wrap: wrap;
+    }
+
+    .product-card, .product-details, .product-name {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .mini-nav:focus-within {
+      opacity: 1;
+    }
+
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 3px;
+    }
+
+    @container (max-width: 600px) {
+      .products-container .trending-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .products-container .products-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .products-container .categories-section {
+        margin: 0;
+        padding: 0 0 8px;
+      }
+
+      .products-container .mini-nav {
+        opacity: 1;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition: none !important;
+        animation: none !important;
+      }
+    }
+
+
+    .create-product-panel {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .create-product-panel h2 {
+      margin: 0;
+      color: var(--text-main);
+    }
+
+    .edit-error {
+      color: #f43f5e;
+      font-size: 13px;
+      margin: 4px 0;
+    }
+
+    .delete-product-btn {
+      width: 100%;
+      margin-top: 8px;
+      padding: 10px;
+      color: #f43f5e;
+      background: transparent;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .edit-input {
+      box-sizing: border-box;
+      min-width: 0;
+    }
+
     .products-container {
       display: flex;
       flex-direction: column;
@@ -472,7 +609,7 @@ import { ProductService, Product } from '../../core/product.service';
 
     .products-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
       gap: 24px;
     }
 
@@ -584,6 +721,7 @@ import { ProductService, Product } from '../../core/product.service';
 
     .badge {
       position: absolute;
+      z-index: 6;
       top: 12px;
       left: 12px;
       padding: 4px 12px;
@@ -631,8 +769,24 @@ import { ProductService, Product } from '../../core/product.service';
       padding: 16px;
     }
 
+    .products-grid .product-details {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+    }
+
+    .products-grid .edit-btn {
+      margin-top: auto;
+    }
+
+    .products-grid .product-name {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
     .title-row {
       display: flex;
+      gap: 8px;
       justify-content: space-between;
       align-items: flex-start;
       margin-bottom: 8px;
@@ -647,6 +801,8 @@ import { ProductService, Product } from '../../core/product.service';
 
     .rating {
       display: flex;
+      flex-shrink: 0;
+      white-space: nowrap;
       align-items: center;
       gap: 4px;
       font-size: 12px;
@@ -949,40 +1105,36 @@ export class ProductsComponent {
   activeTrendingSlide = signal(0);
 
   trendingSlides = computed(() => {
-    const products = this.productService.products();
+    const products = this.productService.products()
+      .filter(product => product.reviews > 0)
+      .sort((a, b) => b.reviews - a.reviews);
     const slides = [];
     const size = 4; // Products per slide
-    for (let i = 0; i < 8; i += size) {
+    for (let i = 0; i < Math.min(8, products.length); i += size) {
       slides.push(products.slice(i, i + size));
     }
     return slides;
   });
 
   nextTrending() {
-    this.activeTrendingSlide.update(i => (i + 1) % this.trendingSlides().length);
+    this.activeTrendingSlide.update(i => (i + 1) % Math.max(1, this.trendingSlides().length));
   }
 
   prevTrending() {
-    this.activeTrendingSlide.update(i => (i - 1 + this.trendingSlides().length) % this.trendingSlides().length);
+    this.activeTrendingSlide.update(i => (i - 1 + this.trendingSlides().length) % Math.max(1, this.trendingSlides().length));
   }
 
-  categories = ['Electronics', 'Fashion', 'Furniture', 'Sports'];
+  categories = ['Electronics', 'Fashion', 'Furniture', 'Sports', 'Other'];
 
   searchTerm = signal('');
   selectedCategory = signal('All');
   currentPage = signal(1);
   pageSize = signal(8);
 
-  constructor() {
-    // Reset to page 1 when filters change
-    const filterReset = computed(() => {
-      this.searchTerm();
-      this.selectedCategory();
-      return true;
-    });
 
-    // We can't use effect() to set signals easily without allowSignalWrites: true
-    // but we can just use the setter in the template or logic.
+  resetFilters(): void {
+    this.updateSearch('');
+    this.updateCategory('All');
   }
 
   updateSearch(term: string) {
@@ -991,6 +1143,7 @@ export class ProductsComponent {
   }
 
   updateCategory(cat: string) {
+    if (cat !== 'All' && !this.categories.includes(cat)) return;
     this.selectedCategory.set(cat);
     this.currentPage.set(1);
   }
@@ -999,9 +1152,9 @@ export class ProductsComponent {
     let filtered = this.productService.products();
 
     // Search filter
-    const term = this.searchTerm().toLowerCase();
+    const term = this.searchTerm().trim().toLowerCase();
     if (term) {
-      filtered = filtered.filter(p => p.name.toLowerCase().includes(term));
+      filtered = filtered.filter(p => (p.name.toLowerCase().includes(term) || p.category.toLowerCase().includes(term)));
     }
 
     // Category filter
@@ -1014,7 +1167,7 @@ export class ProductsComponent {
   });
 
   totalPages = computed(() => {
-    return Math.ceil(this.filteredProducts().length / this.pageSize());
+    return Math.max(1, Math.ceil(this.filteredProducts().length / this.pageSize()));
   });
 
   paginatedProducts = computed(() => {
@@ -1031,22 +1184,130 @@ export class ProductsComponent {
     return pages;
   });
 
-  addNewProduct() {
-    this.productService.addProduct({
-      name: 'New Awesome Product',
-      price: '$0.00',
-      category: 'Other',
-      isEditing: true
+
+
+  private readonly dialog = inject(MatDialog);
+  private readonly snackBar = inject(MatSnackBar);
+
+  private notify(message: string): void {
+    this.snackBar.open(message, 'Close', {
+      duration: 3500
     });
-    // Go to page 1 to see the new product (usually it would be added at the end, but let's just make it visible)
-    this.currentPage.set(1);
   }
 
-  toggleEdit(product: Product) {
-    product.isEditing = !product.isEditing;
-    if (!product.isEditing) {
-      this.productService.updateProduct(product);
-    }
+  addNewProduct(): void {
+    this.openProductDialog();
+  }
+
+  startEdit(event: Event, product: Product): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.openProductDialog(product);
+  }
+
+  private openProductDialog(product?: Product): void {
+    const data: ProductDialogData = {
+      mode: product ? 'edit' : 'add',
+      name: product?.name,
+      category: product?.category,
+      price: product?.price,
+      image: product?.image
+    };
+
+    this.dialog.open<
+      ProductDialogComponent,
+      ProductDialogData,
+      ProductDialogResult
+    >(ProductDialogComponent, {
+      data,
+      width: '560px',
+      maxWidth: 'calc(100vw - 24px)',
+      maxHeight: '90dvh',
+      autoFocus: 'first-tabbable',
+      restoreFocus: true
+    }).afterClosed().subscribe(result => {
+      if (!result) return;
+
+      const input = {
+        name: result.name,
+        category: result.category,
+        price: result.price,
+        image: result.image
+      };
+
+      const existing = product
+        ? this.productService.products()
+            .find(item => item.id === product.id)
+        : undefined;
+
+      const saved = product
+        ? existing && this.productService.updateProduct({
+            ...existing,
+            ...input,
+            ...(existing.image !== result.image
+              ? { images: [result.image], currentImageIndex: 0 }
+              : {})
+          })
+        : this.productService.addProduct(input);
+
+      if (!saved) {
+        this.notify('Unable to save product.');
+        return;
+      }
+
+      if (!product) {
+        this.updateSearch('');
+        this.updateCategory('All');
+      }
+
+      this.currentPage.set(Math.min(
+        this.currentPage(), this.totalPages()
+      ));
+
+      this.activeTrendingSlide.set(0);
+      this.notify(product
+        ? 'Product updated successfully.'
+        : 'Product added successfully.');
+    });
+  }
+
+  deleteProduct(event: Event, product: Product): void {
+    event.preventDefault();
+    event.stopPropagation();
+
+    this.dialog.open<
+      ProductDialogComponent,
+      ProductDialogData,
+      boolean
+    >(ProductDialogComponent, {
+      data: { mode: 'delete', name: product.name },
+      width: '440px',
+      maxWidth: 'calc(100vw - 24px)',
+      autoFocus: 'first-tabbable',
+      restoreFocus: true
+    }).afterClosed().subscribe(confirmed => {
+      if (confirmed !== true) return;
+
+      if (!this.productService.deleteProduct(product.id)) {
+        this.notify('Product no longer exists.');
+        return;
+      }
+
+      this.currentPage.set(Math.min(
+        this.currentPage(), this.totalPages()
+      ));
+      this.activeTrendingSlide.set(0);
+      this.notify('Product deleted successfully.');
+    });
+  }
+
+  browseProducts(): void {
+    const categories = ['All', 'Electronics', 'Furniture'];
+    this.updateSearch('');
+    this.updateCategory(categories[this.activeBanner()] ?? 'All');
+
+    document.querySelector('.products-grid')
+      ?.scrollIntoView({ block: 'start' });
   }
 
   toggleFavorite(event: Event, product: Product) {
