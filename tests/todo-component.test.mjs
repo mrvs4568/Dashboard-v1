@@ -214,3 +214,137 @@ test('empty saved task list remains empty', () => {
   assert.equal(restored.tasks().length, 0);
   assert.equal(restored.productivity(), 0);
 });
+
+test('pending filter returns incomplete tasks', () => {
+  const todo = new TodoComponent();
+
+  todo.activeFilter.set('pending');
+
+  assert.equal(todo.filteredTasks().length, 4);
+  assert.ok(todo.filteredTasks().every(t => !t.completed));
+});
+
+test('completed filter returns completed tasks', () => {
+  const todo = new TodoComponent();
+
+  todo.activeFilter.set('completed');
+
+  assert.equal(todo.filteredTasks().length, 2);
+  assert.ok(todo.filteredTasks().every(t => t.completed));
+});
+
+test('status filter combines with search', () => {
+  const todo = new TodoComponent();
+
+  todo.activeFilter.set('completed');
+  todo.searchQuery.set('Performance');
+
+  assert.equal(todo.filteredTasks().length, 1);
+});
+
+test('pending filter updates after completion', () => {
+  const todo = new TodoComponent();
+
+  todo.activeFilter.set('pending');
+  todo.toggleTask(todo.filteredTasks()[0]);
+
+  assert.equal(todo.filteredTasks().length, 3);
+});
+
+function withConfirmation(confirmed, callback) {
+  const original = Object.getOwnPropertyDescriptor(
+    globalThis, 'window'
+  );
+
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { confirm: () => confirmed }
+  });
+
+  try {
+    callback();
+  } finally {
+    if (original) {
+      Object.defineProperty(globalThis, 'window', original);
+    } else {
+      delete globalThis.window;
+    }
+  }
+}
+
+test('cancelling deletion preserves task', () => {
+  const todo = new TodoComponent();
+
+  withConfirmation(false, () => {
+    todo.confirmDelete(todo.tasks()[0]);
+  });
+
+  assert.equal(todo.tasks().length, 6);
+});
+
+test('confirmed deletion removes task', () => {
+  const todo = new TodoComponent();
+
+  withConfirmation(true, () => {
+    todo.confirmDelete(todo.tasks()[0]);
+  });
+
+  assert.equal(todo.tasks().length, 5);
+});
+
+test('cancelling clear completed preserves tasks', () => {
+  const todo = new TodoComponent();
+
+  withConfirmation(false, () => {
+    todo.confirmClearCompleted();
+  });
+
+  assert.equal(todo.tasks().length, 6);
+  assert.equal(todo.completedCount(), 2);
+});
+
+test('confirmed clear removes only completed tasks', () => {
+  const todo = new TodoComponent();
+
+  withConfirmation(true, () => {
+    todo.confirmClearCompleted();
+  });
+
+  assert.equal(todo.tasks().length, 4);
+  assert.equal(todo.completedCount(), 0);
+});
+
+test('task creation works without randomUUID', () => {
+  const original = Object.getOwnPropertyDescriptor(
+    globalThis, 'crypto'
+  );
+
+  Object.defineProperty(globalThis, 'crypto', {
+    configurable: true,
+    value: {}
+  });
+
+  try {
+    const todo = new TodoComponent();
+
+    todo.newTitle.set('HTTP Browser Task');
+    todo.addTask();
+
+    assert.equal(todo.tasks().length, 7);
+    assert.ok(todo.tasks()[0].id.startsWith('task-'));
+
+    todo.newTitle.set('Second HTTP Task');
+    todo.addTask();
+
+    assert.equal(
+      new Set(todo.tasks().map(t => t.id)).size,
+      8
+    );
+  } finally {
+    if (original) {
+      Object.defineProperty(globalThis, 'crypto', original);
+    } else {
+      delete globalThis.crypto;
+    }
+  }
+});

@@ -29,13 +29,13 @@ interface Todo {
         <div class="space-y-3">
           <div class="inline-flex items-center gap-2 px-3 py-1 bg-indigo-500/10 todo-accent rounded-full text-[10px] font-bold tracking-[0.2em] uppercase border border-indigo-500/20">
             <svg lucideSparkles size="12"></svg>
-            AI-Enhanced Workflow
+            Productivity Workspace
           </div>
           <h1 class="text-4xl md:text-5xl font-black tracking-tight todo-text flex items-center gap-3">
             Focus <span class="todo-accent font-medium font-sans">Command</span>
           </h1>
           <p class="todo-muted text-sm md:text-base max-w-md font-medium leading-relaxed">
-            Your intelligence-backed workspace for high-velocity task management and priority execution.
+            Manage your tasks, organize priorities and track your daily productivity.
           </p>
         </div>
 
@@ -74,7 +74,7 @@ interface Todo {
           </div>
 
           <div class="todo-toolbar flex items-center gap-3 w-full lg:w-auto shrink-0">
-            <div class="flex todo-inset p-1 rounded-xl border todo-border shrink-0">
+            <div class="todo-filters flex todo-inset p-1 rounded-xl border todo-border">
               <button class="px-4 py-2 border-0 rounded-lg text-xs font-bold uppercase tracking-wider transition-all"
                 [class.bg-indigo-500]="activeFilter() === 'all'"
                 [class.text-white]="activeFilter() === 'all'"
@@ -87,6 +87,19 @@ interface Todo {
                 [class.todo-muted]="activeFilter() !== 'starred'"
                 [class.bg-transparent]="activeFilter() !== 'starred'"
               (click)="activeFilter.set('starred')">Starred</button>
+
+              @for (filter of ['pending', 'completed']; track filter) {
+                <button type="button"
+                  class="px-4 py-2 border-0 rounded-lg text-xs font-bold uppercase tracking-wider transition-all"
+                  [class.bg-indigo-500]="activeFilter() === filter"
+                  [class.text-white]="activeFilter() === filter"
+                  [class.todo-muted]="activeFilter() !== filter"
+                  [class.bg-transparent]="activeFilter() !== filter"
+                  [attr.aria-pressed]="activeFilter() === filter"
+                  (click)="activeFilter.set(filter === 'pending' ? 'pending' : 'completed')">
+                  {{ filter | titlecase }}
+                </button>
+              }
             </div>
 
             <button (click)="openAddForm()"
@@ -227,7 +240,7 @@ interface Todo {
                       <button type="button"
                         [attr.aria-label]="'Delete ' + task.title"
                         title="Delete task"
-                        (click)="deleteTask(task)"
+                        (click)="confirmDelete(task)"
                         class="h-10 w-10 flex items-center justify-center rounded-xl todo-inset border todo-border hover:border-rose-500/50 hover:bg-rose-500/10 todo-muted hover:text-rose-500 transition-all cursor-pointer">
                         <svg lucideTrash2 size="18"></svg>
                       </button>
@@ -252,7 +265,7 @@ interface Todo {
                   </div>
                   <div>
                     <h3 class="text-xl font-black todo-text mb-2 tracking-tight">System Idle</h3>
-                    <p class="todo-muted text-sm max-w-xs mx-auto font-medium leading-relaxed">All intelligence-processed tasks are cleared. Ready for your next directive.</p>
+                    <p class="todo-muted text-sm max-w-xs mx-auto font-medium leading-relaxed">No matching tasks. Create a task or change your filters.</p>
                   </div>
                 </div>
               }
@@ -268,14 +281,14 @@ interface Todo {
                     </div>
                   }
                 </div>
-                <span class="text-xs font-bold todo-muted uppercase tracking-widest leading-none">{{ completedCount() }} Task Intercepts Resolved</span>
+                <span class="text-xs font-bold todo-muted uppercase tracking-widest leading-none">{{ completedCount() }} Tasks Completed</span>
               </div>
 
               <button type="button"
-                 (click)="flushCompleted()"
+                 (click)="confirmClearCompleted()"
                  [disabled]="completedCount() === 0"
                  class="disabled:opacity-40 disabled:cursor-not-allowed bg-transparent border-0 cursor-pointer todo-accent hover:text-indigo-300 text-xs font-black uppercase tracking-[0.15em] transition-all flex items-center gap-2 group">
-                Flush Completed
+                Clear Completed
                 <svg lucideCheck size="14" class="group-hover:translate-x-1 transition-transform"></svg>
               </button>
             </footer>
@@ -295,6 +308,25 @@ interface Todo {
 
     .todo-page [role="checkbox"][aria-checked="false"] > div:first-child {
       border-color: var(--text-muted);
+    }
+
+    .todo-filters {
+      flex-wrap: wrap;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    @media (max-width: 767px) {
+      .todo-filters {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+        box-sizing: border-box;
+      }
+
+      .todo-filters button {
+        padding: 10px 6px;
+      }
     }
 
     .todo-task-info {
@@ -510,7 +542,7 @@ export class TodoComponent {
   newPriority = signal<Todo['priority']>('Medium');
 
   searchQuery = signal('');
-  activeFilter = signal<'all' | 'starred'>('all');
+  activeFilter = signal<'all' | 'starred' | 'pending' | 'completed'>('all');
 
   private readonly storageKey = 'dashstack.todo.v1';
 
@@ -543,6 +575,10 @@ export class TodoComponent {
 
     if (filter === 'starred') {
       list = list.filter(t => t.starred);
+    } else if (filter === 'pending') {
+      list = list.filter(t => !t.completed);
+    } else if (filter === 'completed') {
+      list = list.filter(t => t.completed);
     }
 
     return list;
@@ -684,6 +720,32 @@ export class TodoComponent {
     this.newPriority.set('Medium');
   }
 
+  private generateTaskId(): string {
+    let id: string;
+
+    do {
+      id = globalThis.crypto?.randomUUID?.() ??
+        ('task-' + Date.now().toString(36) + '-' +
+         Math.random().toString(36).slice(2));
+    } while (this.tasks().some(task => task.id === id));
+
+    return id;
+  }
+
+  confirmDelete(task: Todo): void {
+    if (window.confirm('Delete this task?')) {
+      this.deleteTask(task);
+    }
+  }
+
+  confirmClearCompleted(): void {
+    if (this.completedCount() === 0) return;
+
+    if (window.confirm('Remove all completed tasks?')) {
+      this.flushCompleted();
+    }
+  }
+
   addTask(): void {
     const title = this.newTitle().trim();
     const priority = this.newPriority();
@@ -707,7 +769,7 @@ export class TodoComponent {
     }
 
     const newTask: Todo = {
-      id: crypto.randomUUID(),
+      id: this.generateTaskId(),
       title,
       completed: false,
       starred: false,
