@@ -5,7 +5,14 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { FormsModule } from '@angular/forms';
 
+type MailFolder = 'inbox' | 'sent' | 'draft' |
+  'spam' | 'trash' | 'archive';
+
 interface Email {
+  folder?: MailFolder;
+  previousFolder?: MailFolder;
+  recipient?: string;
+  senderEmail?: string;
   id: number;
   sender: string;
   avatar: string;
@@ -31,7 +38,7 @@ interface Email {
           <div class="header-actions">
             <div class="search-box">
               <mat-icon>search</mat-icon>
-              <input type="text" placeholder="Search mail..." [(ngModel)]="searchTerm">
+              <input type="text" placeholder="Search mail..." [ngModel]="searchTerm" (ngModelChange)="onSearch($event)">
             </div>
           </div>
         </div>
@@ -51,7 +58,7 @@ interface Email {
                 <mat-icon>inbox</mat-icon>
                 <span>Inbox</span>
               </div>
-              <span class="count">125</span>
+              <span class="count">{{unreadCount()}}</span>
             </button>
             <button class="nav-item" [class.active]="currentFilter() === 'starred'" (click)="setFilter('starred')">
               <div class="nav-label">
@@ -81,6 +88,14 @@ interface Email {
               <div class="nav-label">
                 <mat-icon>delete_outline</mat-icon>
                 <span>Trash</span>
+              </div>
+            </button>
+          <button class="nav-item"
+              [class.active]="currentFilter() === 'archive'"
+              (click)="setFilter('archive')">
+              <div class="nav-label">
+                <mat-icon>archive</mat-icon>
+                <span>Archive</span>
               </div>
             </button>
           </nav>
@@ -127,17 +142,30 @@ interface Email {
                   @if (selectedIds().size > 0) {
                     <button mat-icon-button class="action-icon" (click)="markSelectedAsRead()"><mat-icon>drafts</mat-icon></button>
                   }
-                  <button mat-icon-button class="action-icon"><mat-icon>more_vert</mat-icon></button>
+                  @if (selectedIds().size > 0) {
+      <button mat-icon-button title="Mark unread"
+        (click)="markSelectedAsUnread()">
+        <mat-icon>mark_email_unread</mat-icon>
+      </button>
+      @if (currentFilter() === 'trash' ||
+           currentFilter() === 'spam' ||
+           currentFilter() === 'archive') {
+        <button mat-icon-button title="Restore selected"
+          (click)="restoreSelected()">
+          <mat-icon>restore</mat-icon>
+        </button>
+      }
+    }
                 </div>
                 <div class="header-right">
-                  <span class="pagination-info">1-{{filteredEmails().length}} of {{filteredEmails().length}}</span>
-                  <button mat-icon-button class="nav-btn"><mat-icon>chevron_left</mat-icon></button>
-                  <button mat-icon-button class="nav-btn"><mat-icon>chevron_right</mat-icon></button>
+                  <span class="pagination-info">{{pageStart()}}-{{pageEnd()}} of {{filteredEmails().length}}</span>
+                  <button mat-icon-button class="nav-btn" aria-label="Previous page" [disabled]="page() <= 1" (click)="changePage(-1)"><mat-icon>chevron_left</mat-icon></button>
+                  <button mat-icon-button class="nav-btn" aria-label="Next page" [disabled]="page() >= totalPages()" (click)="changePage(1)"><mat-icon>chevron_right</mat-icon></button>
                 </div>
               </div>
 
               <div class="email-list">
-                @for (email of filteredEmails(); track email.id) {
+                @for (email of paginatedEmails(); track email.id) {
                   <div class="email-item" [class.unread]="!email.isRead" [class.selected]="isSelected(email.id)" (click)="openEmail(email)">
                     <div class="email-left">
                       <mat-checkbox class="email-check" [checked]="isSelected(email.id)" (change)="toggleSelection(email.id)" (click)="$event.stopPropagation()"></mat-checkbox>
@@ -180,7 +208,14 @@ interface Email {
                     <button mat-icon-button title="Archive" (click)="archiveEmail(selectedEmail()!)"><mat-icon>archive</mat-icon></button>
                     <button mat-icon-button title="Report spam" (click)="reportSpam(selectedEmail()!)"><mat-icon>report_gmailerrorred</mat-icon></button>
                     <button mat-icon-button title="Delete" (click)="deleteEmail(selectedEmail()!)"><mat-icon>delete_outline</mat-icon></button>
-                    <button mat-icon-button title="More"><mat-icon>more_vert</mat-icon></button>
+                    @if (currentFilter() === 'trash' ||
+           currentFilter() === 'spam' ||
+           currentFilter() === 'archive') {
+      <button mat-icon-button title="Restore message"
+        (click)="restoreEmail(selectedEmail()!)">
+        <mat-icon>restore</mat-icon>
+      </button>
+    }
                   </div>
                 </div>
               </div>
@@ -212,24 +247,24 @@ interface Email {
                   <div class="sender-details">
                     <div class="sender-name-row">
                       <span class="sender-name">{{selectedEmail()?.sender}}</span>
-                      <span class="email-id">&lt;{{selectedEmail()?.sender?.toLowerCase()?.replace(' ', '.')}}&#64;gmail.com&gt;</span>
+                      <span class="email-id">&lt;{{emailAddress(selectedEmail()!)}}&gt;</span>
                     </div>
                     <div class="to-me">to me</div>
                   </div>
                   <div class="time-info">
                     <span>{{selectedEmail()?.time}}</span>
-                    <button mat-icon-button><mat-icon>star_border</mat-icon></button>
+                    <button mat-icon-button title="Toggle star"
+      (click)="toggleStar($event, selectedEmail()!)">
+      <mat-icon>{{selectedEmail()?.isStarred ? 'star' : 'star_border'}}</mat-icon>
+    </button>
                     <button mat-icon-button (click)="replyEmail(selectedEmail()!)"><mat-icon>reply</mat-icon></button>
-                    <button mat-icon-button><mat-icon>more_vert</mat-icon></button>
+
                   </div>
                 </div>
 
                 <div class="email-content">
                   <p>{{selectedEmail()?.snippet}}</p>
-                  <br>
-                    <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Curabitur vel urna tellus. In varius lacus eu tellus feugiat, sit amet aliquam pede euismod. Pellentesque feugiat velit enim, sed maximus est lobortis ac. Quisque non sollicitudin dolor. Nam a dui a massa hendrerit accumsan. Etiam interdum diam a neque sodales finibus. Proin et justo ex. Mauris sit amet consequat tellus.</p>
-                    <br>
-                      <p>Best regards,<br>{{selectedEmail()?.sender}}</p>
+
                     </div>
 
                     <div class="detail-actions">
@@ -250,17 +285,23 @@ interface Email {
               @if (view() === 'compose') {
                 <div class="compose-view">
                   <div class="compose-header">
-                    <h3>New Message</h3>
+                    <h3>{{draftId !== null ? "Edit Draft" : "New Message"}}</h3>
                     <div class="header-actions">
-                      <button mat-icon-button><mat-icon>remove</mat-icon></button>
-                      <button mat-icon-button><mat-icon>close_fullscreen</mat-icon></button>
-                      <button mat-icon-button (click)="setView('list')"><mat-icon>close</mat-icon></button>
+
+
+                      <button mat-icon-button title="Save draft and close" (click)="closeCompose()"><mat-icon>close</mat-icon></button>
                     </div>
                   </div>
                   <div class="compose-body">
+      <p class="demo-notice">
+        Demo mailbox — messages are stored locally, not delivered.
+      </p>
+      @if (composeTo && !validRecipients()) {
+        <p class="demo-notice">Enter a valid email address.</p>
+      }
                     <div class="input-group">
                       <input type="text" placeholder="Recipients" [(ngModel)]="composeTo">
-                      <span class="cc-bcc">Cc Bcc</span>
+
                     </div>
                     <div class="input-group">
                       <input type="text" placeholder="Subject" [(ngModel)]="composeSubject">
@@ -270,18 +311,20 @@ interface Email {
                   </div>
                   <div class="compose-footer">
                     <div class="footer-left">
-                      <button mat-flat-button color="primary" class="send-btn" [disabled]="!composeTo" (click)="sendEmail()">Send</button>
-                      <div class="formatting-tools">
-                        <button mat-icon-button (click)="toggleFormatting()"><mat-icon>text_format</mat-icon></button>
-                        <button mat-icon-button (click)="triggerFileUpload()"><mat-icon>attach_file</mat-icon></button>
+                      <button mat-flat-button color="primary" class="send-btn" [disabled]="!validRecipients()" (click)="sendEmail()">Send demo</button>
+                      <button mat-stroked-button
+      (click)="saveDraft()">Save draft</button>
+      <div class="formatting-tools">
+                        <button mat-icon-button disabled title="Rich text formatting unavailable in demo"><mat-icon>text_format</mat-icon></button>
+                        <button mat-icon-button disabled title="File attachments unavailable in demo"><mat-icon>attach_file</mat-icon></button>
                         <button mat-icon-button (click)="insertLink()"><mat-icon>link</mat-icon></button>
                         <button mat-icon-button (click)="insertEmoticon()"><mat-icon>insert_emoticon</mat-icon></button>
-                        <button mat-icon-button (click)="openDrive()"><mat-icon>add_to_drive</mat-icon></button>
+                        <button mat-icon-button disabled title="Google Drive integration unavailable in demo"><mat-icon>add_to_drive</mat-icon></button>
                       </div>
                     </div>
                     <div class="footer-right">
-                      <button mat-icon-button><mat-icon>more_vert</mat-icon></button>
-                      <button mat-icon-button (click)="setView('list')"><mat-icon>delete_outline</mat-icon></button>
+
+                      <button mat-icon-button title="Discard message" (click)="discardCompose()"><mat-icon>delete_outline</mat-icon></button>
                     </div>
                   </div>
                 </div>
@@ -349,7 +392,7 @@ interface Email {
 
     .inbox-layout {
       display: grid;
-      grid-template-columns: 240px 1fr;
+      grid-template-columns: 240px minmax(0, 1fr);
       gap: 24px;
       align-items: start;
 
@@ -793,17 +836,17 @@ interface Email {
       display: flex;
       align-items: center;
       gap: 4px;
-      span { 
-        font-size: 13px; 
-        opacity: 0.6; 
-        margin-right: 8px; 
+      span {
+        font-size: 13px;
+        opacity: 0.6;
+        margin-right: 8px;
         color: var(--text-main);
       }
-      mat-icon { 
-        opacity: 0.6; 
-        font-size: 20px; 
-        width: 20px; 
-        height: 20px; 
+      mat-icon {
+        opacity: 0.6;
+        font-size: 20px;
+        width: 20px;
+        height: 20px;
         color: var(--text-main);
       }
       button:hover mat-icon {
@@ -935,9 +978,140 @@ interface Email {
         grid-template-columns: 1fr;
       }
       .inbox-sidebar {
-        display: none;
+        display: flex;
+        min-width: 0;
+        max-width: 100%;
+        overflow-x: auto;
       }
     }
+
+    .inbox-content, .inbox-layout, .inbox-container {
+      min-width: 0;
+    }
+
+    .demo-notice {
+      padding: 8px 24px;
+      font-size: 12px;
+      color: var(--text-main);
+      opacity: .75;
+    }
+
+    .email-content {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .compose-footer, .footer-left, .formatting-tools,
+    .sender-info, .sender-name-row, .detail-actions {
+      flex-wrap: wrap;
+    }
+
+    .nav-item {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .message-textarea {
+      box-sizing: border-box;
+    }
+
+    @media (max-width: 640px) {
+      .compose-footer {
+        padding: 12px;
+        gap: 12px;
+      }
+
+      .footer-left {
+        gap: 8px;
+      }
+
+      .message-textarea {
+        height: 240px;
+        padding: 16px;
+      }
+
+      .email-id {
+        overflow-wrap: anywhere;
+      }
+
+      .inbox-sidebar {
+        gap: 8px;
+      }
+
+      .list-header, .header-left, .header-right {
+        flex-wrap: wrap;
+      }
+    }
+
+
+    @media (max-width: 640px) {
+      .header-section {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+      }
+
+      .header-actions, .search-box {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        box-sizing: border-box;
+      }
+
+      .search-box input {
+        min-width: 0;
+        width: 100%;
+      }
+
+      .inbox-sidebar {
+        flex-direction: column;
+        align-items: stretch;
+        overflow: hidden;
+        padding: 12px;
+        gap: 12px;
+      }
+
+      .compose-btn {
+        width: 100%;
+        min-height: 44px;
+        flex-shrink: 0;
+      }
+
+      .inbox-nav {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+        width: 100%;
+      }
+
+      .nav-item {
+        min-width: 0;
+        padding: 10px 8px;
+      }
+
+      .nav-item .nav-label {
+        gap: 8px;
+      }
+
+      .nav-item .count {
+        display: inline;
+      }
+
+      .pagination-info {
+        display: inline !important;
+        font-size: 11px;
+      }
+
+      .list-header {
+        padding: 8px;
+        gap: 4px;
+      }
+
+      .compose-header .header-actions {
+        width: auto;
+      }
+    }
+
   `]
 })
 export class InboxComponent {
@@ -952,7 +1126,7 @@ export class InboxComponent {
   composeSubject = '';
   composeBody = '';
 
-  emails = signal<Email[]>([
+  private readonly defaultEmails: Email[] = [
     {
       id: 1,
       sender: 'Jullu Jalal',
@@ -1031,242 +1205,512 @@ export class InboxComponent {
       isRead: true,
       isStarred: false,
     }
-  ]);
+  ];
 
-  filteredEmails() {
-    let list = this.emails();
+  private readonly storageKey = 'dashstack-inbox-v1';
 
-    // Filter by tab
-    const filter = this.currentFilter();
-    if (filter === 'starred') {
-      list = list.filter(e => e.isStarred && !e.label?.includes('Trash'));
-    } else if (filter === 'inbox') {
-      list = list.filter(e => !e.label?.includes('Sent') && !e.label?.includes('Trash') && !e.label?.includes('Draft') && !e.label?.includes('Spam'));
-    } else if (filter === 'sent') {
-      list = list.filter(e => e.label === 'Sent');
-    } else if (filter === 'trash') {
-      list = list.filter(e => e.label === 'Trash');
-    } else if (filter === 'draft') {
-      list = list.filter(e => e.label === 'Draft');
-    } else if (filter === 'spam') {
-      list = list.filter(e => e.label === 'Spam');
+  private readonly folders: MailFolder[] = [
+    'inbox', 'sent', 'draft', 'spam', 'trash', 'archive'
+  ];
+
+  private nextId = 8;
+
+  draftId: number | null = null;
+
+  page = signal(1);
+
+  readonly pageSize = 10;
+
+  emails = signal<Email[]>(this.restoreMessages());
+
+  private restoreMessages(): Email[] {
+    try {
+      const raw = localStorage.getItem(this.storageKey);
+
+      if (raw) {
+        const data = JSON.parse(raw);
+
+        if (
+          Array.isArray(data.emails) &&
+          data.emails.every((e: Email) =>
+            e &&
+            Number.isSafeInteger(e.id) &&
+            e.id > 0 &&
+            typeof e.sender === 'string' &&
+            typeof e.subject === 'string' &&
+            typeof e.snippet === 'string' &&
+            typeof e.time === 'string' &&
+            typeof e.avatar === 'string' &&
+            typeof e.isRead === 'boolean' &&
+            typeof e.isStarred === 'boolean' &&
+            (!e.folder || this.folders.includes(e.folder)) &&
+            (!e.previousFolder ||
+              this.folders.includes(e.previousFolder))
+          ) &&
+          new Set(data.emails.map(
+            (e: Email) => e.id
+          )).size === data.emails.length
+        ) {
+          this.nextId = Math.max(
+            8,
+            Number.isSafeInteger(data.nextId)
+              ? data.nextId : 8,
+            ...data.emails.map((e: Email) => e.id + 1)
+          );
+
+          return data.emails;
+        }
+      }
+    } catch {
+      // Invalid or unavailable storage: use demo data.
     }
 
-    const term = this.searchTerm.toLowerCase();
-    if (!term) return list;
-    return list.filter(e => 
-      e.sender.toLowerCase().includes(term) || 
-      e.subject.toLowerCase().includes(term) ||
-      e.snippet.toLowerCase().includes(term)
+    return this.defaultEmails.map(email => ({
+      ...email,
+      folder: 'inbox'
+    }));
+  }
+
+  private persist(): void {
+    try {
+      localStorage.setItem(this.storageKey, JSON.stringify({
+        emails: this.emails(),
+        nextId: this.nextId
+      }));
+    } catch {
+      // The mailbox remains usable in memory.
+    }
+  }
+
+  private folderOf(email: Email): MailFolder {
+    return email.folder || 'inbox';
+  }
+
+  unreadCount(): number {
+    return this.emails().filter(email =>
+      this.folderOf(email) === 'inbox' && !email.isRead
+    ).length;
+  }
+
+  filteredEmails(): Email[] {
+    const folder = this.currentFilter();
+    const term = this.searchTerm.trim().toLowerCase();
+
+    return this.emails().filter(email => {
+      const current = this.folderOf(email);
+
+      const matchesFolder = folder === 'starred'
+        ? email.isStarred &&
+          !['trash', 'spam', 'draft'].includes(current)
+        : current === folder;
+
+      const matchesSearch = !term || [
+        email.sender,
+        email.subject,
+        email.snippet,
+        email.recipient || '',
+        email.label || ''
+      ].some(value => value.toLowerCase().includes(term));
+
+      return matchesFolder && matchesSearch;
+    });
+  }
+
+  onSearch(value: string): void {
+    this.searchTerm = value;
+    this.page.set(1);
+    this.selectedIds.set(new Set());
+  }
+
+  totalPages(): number {
+    return Math.max(
+      1,
+      Math.ceil(this.filteredEmails().length / this.pageSize)
     );
   }
 
-  setView(view: 'list' | 'detail' | 'compose') {
-    this.view.set(view);
+  pageStart(): number {
+    return this.filteredEmails().length
+      ? (this.page() - 1) * this.pageSize + 1 : 0;
+  }
+
+  pageEnd(): number {
+    return Math.min(
+      this.page() * this.pageSize,
+      this.filteredEmails().length
+    );
+  }
+
+  paginatedEmails(): Email[] {
+    const start = (this.page() - 1) * this.pageSize;
+
+    return this.filteredEmails().slice(
+      start,
+      start + this.pageSize
+    );
+  }
+
+  changePage(delta: number): void {
+    this.page.set(Math.max(
+      1,
+      Math.min(this.totalPages(), this.page() + delta)
+    ));
+
+    this.selectedIds.set(new Set());
+  }
+
+  setView(view: 'list' | 'detail' | 'compose'): void {
+    if (view === 'compose') {
+      if (this.view() === 'compose') return;
+      this.resetCompose();
+    }
+
     if (view === 'list') {
       this.selectedEmail.set(null);
     }
-    if (view === 'compose') {
-      this.resetCompose();
-    }
+
+    this.view.set(view);
   }
 
-  setFilter(filter: string) {
+  setFilter(filter: string): void {
+    if (
+      filter !== 'starred' &&
+      !this.folders.includes(filter as MailFolder)
+    ) return;
+
+    if (this.view() === 'compose') {
+      this.saveDraft();
+    }
+
     this.currentFilter.set(filter);
+    this.searchTerm = '';
+    this.page.set(1);
     this.selectedIds.set(new Set());
     this.setView('list');
   }
 
-  openEmail(email: Email) {
-    email.isRead = true;
-    this.selectedEmail.set(email);
+  openEmail(email: Email): void {
+    if (this.folderOf(email) === 'draft') {
+      this.editDraft(email);
+      return;
+    }
+
+    this.updateMessages(
+      new Set([email.id]),
+      item => ({ ...item, isRead: true })
+    );
+
+    this.selectedEmail.set(
+      this.emails().find(item => item.id === email.id) || null
+    );
+
     this.setView('detail');
   }
 
-  toggleStar(event: Event, email: Email) {
+  toggleStar(event: Event, email: Email): void {
     event.stopPropagation();
-    email.isStarred = !email.isStarred;
+
+    this.updateMessages(
+      new Set([email.id]),
+      item => ({ ...item, isStarred: !item.isStarred })
+    );
   }
 
-  toggleSelection(id: number) {
-    const current = new Set(this.selectedIds());
-    if (current.has(id)) {
-      current.delete(id);
-    } else {
-      current.add(id);
+  private updateMessages(
+    ids: Set<number>,
+    update: (email: Email) => Email
+  ): void {
+    this.emails.update(list => list.map(
+      email => ids.has(email.id) ? update(email) : email
+    ));
+
+    const selected = this.selectedEmail();
+
+    if (selected) {
+      this.selectedEmail.set(
+        this.emails().find(e => e.id === selected.id) || null
+      );
     }
-    this.selectedIds.set(current);
+
+    this.page.set(Math.min(this.page(), this.totalPages()));
+    this.persist();
   }
 
-  isSelected(id: number) {
+  toggleSelection(id: number): void {
+    if (!this.filteredEmails().some(e => e.id === id)) return;
+
+    const ids = new Set(this.selectedIds());
+
+    if (ids.has(id)) ids.delete(id);
+    else ids.add(id);
+
+    this.selectedIds.set(ids);
+  }
+
+  isSelected(id: number): boolean {
     return this.selectedIds().has(id);
   }
 
-  isAllSelected() {
+  isAllSelected(): boolean {
     const visible = this.filteredEmails();
-    return visible.length > 0 && Array.from(this.selectedIds()).length === visible.length;
+
+    return visible.length > 0 &&
+      visible.every(e => this.selectedIds().has(e.id));
   }
 
-  toggleAll() {
-    if (this.isAllSelected()) {
-      this.selectedIds.set(new Set());
-    } else {
-      const allIds = this.filteredEmails().map(e => e.id);
-      this.selectedIds.set(new Set(allIds));
-    }
+  toggleAll(): void {
+    this.selectedIds.set(
+      this.isAllSelected()
+        ? new Set()
+        : new Set(this.filteredEmails().map(e => e.id))
+    );
   }
 
-  deleteSelected() {
-    const ids = this.selectedIds();
-    this.emails.update(list => list.map(e => {
-      if (ids.has(e.id)) {
-        return { ...e, label: 'Trash', labelColor: '#666' };
-      }
-      return e;
-    }));
+  private moveMessages(
+    ids: Set<number>,
+    folder: MailFolder
+  ): void {
+    this.updateMessages(ids, email => {
+      const previous = this.folderOf(email);
+
+      if (previous === folder) return email;
+
+      return {
+        ...email,
+        previousFolder:
+          previous === 'trash' ||
+          previous === 'spam' ||
+          previous === 'archive'
+            ? email.previousFolder || 'inbox'
+            : previous,
+        folder
+      };
+    });
+
     this.selectedIds.set(new Set());
   }
 
-  archiveSelected() {
-    // Mock archive: just remove from view or mark as archived
-    const ids = this.selectedIds();
-    this.emails.update(list => list.filter(e => !ids.has(e.id)));
+  private restoreMessagesById(ids: Set<number>): void {
+    this.updateMessages(ids, email => ({
+      ...email,
+      folder: email.previousFolder || 'inbox',
+      previousFolder: undefined
+    }));
+
     this.selectedIds.set(new Set());
   }
 
-  reportSpamSelected() {
-    const ids = this.selectedIds();
-    this.emails.update(list => list.map(e => {
-      if (ids.has(e.id)) {
-        return { ...e, label: 'Spam', labelColor: '#FFA800' };
-      }
-      return e;
-    }));
+  deleteSelected(): void {
+    this.moveMessages(this.selectedIds(), 'trash');
+  }
+
+  archiveSelected(): void {
+    this.moveMessages(this.selectedIds(), 'archive');
+  }
+
+  reportSpamSelected(): void {
+    this.moveMessages(this.selectedIds(), 'spam');
+  }
+
+  restoreSelected(): void {
+    this.restoreMessagesById(this.selectedIds());
+  }
+
+  markSelectedAsRead(): void {
+    this.updateMessages(
+      this.selectedIds(),
+      email => ({ ...email, isRead: true })
+    );
+
     this.selectedIds.set(new Set());
   }
 
-  markSelectedAsRead() {
-    const ids = this.selectedIds();
-    this.emails.update(list => list.map(e => {
-      if (ids.has(e.id)) {
-        return { ...e, isRead: true };
-      }
-      return e;
-    }));
+  markSelectedAsUnread(): void {
+    this.updateMessages(
+      this.selectedIds(),
+      email => ({ ...email, isRead: false })
+    );
+
     this.selectedIds.set(new Set());
   }
 
-  // Individual actions for Detail View
-  deleteEmail(email: Email) {
-    this.emails.update(list => list.map(e => {
-      if (e.id === email.id) {
-        return { ...e, label: 'Trash', labelColor: '#666' };
-      }
-      return e;
-    }));
+  deleteEmail(email: Email): void {
+    this.moveMessages(new Set([email.id]), 'trash');
     this.setView('list');
   }
 
-  reportSpam(email: Email) {
-    this.emails.update(list => list.map(e => {
-      if (e.id === email.id) {
-        return { ...e, label: 'Spam', labelColor: '#FFA800' };
-      }
-      return e;
-    }));
+  archiveEmail(email: Email): void {
+    this.moveMessages(new Set([email.id]), 'archive');
     this.setView('list');
   }
 
-  archiveEmail(email: Email) {
-    this.emails.update(list => list.filter(e => e.id !== email.id));
+  reportSpam(email: Email): void {
+    this.moveMessages(new Set([email.id]), 'spam');
     this.setView('list');
   }
 
-  replyEmail(email: Email) {
-    this.resetCompose();
-    this.composeTo = email.sender.toLowerCase().replace(' ', '.') + '@gmail.com';
-    this.composeSubject = `Re: ${email.subject}`;
-    this.composeBody = `\n\nOn ${email.time}, ${email.sender} wrote:\n> ${email.snippet}`;
+  restoreEmail(email: Email): void {
+    this.restoreMessagesById(new Set([email.id]));
+    this.setView('list');
+  }
+
+  emailAddress(email: Email): string {
+    return email.senderEmail ||
+      email.sender.toLowerCase()
+        .replace(/[^a-z0-9]+/g, '.')
+        .replace(/^\.+|\.+$/g, '') +
+      '@example.com';
+  }
+
+  replyEmail(email: Email): void {
     this.setView('compose');
+    this.composeTo = this.folderOf(email) === 'sent'
+      ? email.recipient || ''
+      : this.emailAddress(email);
+
+    this.composeSubject = /^re:/i.test(email.subject)
+      ? email.subject : `Re: ${email.subject}`;
+
+    this.composeBody =
+      `\n\nOn ${email.time}, ${email.sender} wrote:\n> ${email.snippet}`;
   }
 
-  forwardEmail(email: Email) {
-    this.resetCompose();
-    this.composeSubject = `Fwd: ${email.subject}`;
-    this.composeBody = `\n\n---------- Forwarded message ----------\nFrom: ${email.sender}\nDate: ${email.time}\nSubject: ${email.subject}\n\n${email.snippet}`;
+  forwardEmail(email: Email): void {
     this.setView('compose');
+
+    this.composeSubject = /^fwd:/i.test(email.subject)
+      ? email.subject : `Fwd: ${email.subject}`;
+
+    this.composeBody =
+      `\n\n---------- Forwarded message ----------\nFrom: ${email.sender}\nDate: ${email.time}\nSubject: ${email.subject}\n\n${email.snippet}`;
   }
 
-  printEmail() {
-    window.print();
+  validRecipients(): boolean {
+    const recipients = this.composeTo
+      .split(/[,;]/)
+      .map(value => value.trim());
+
+    return recipients.length > 0 &&
+      recipients.every(value =>
+        /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(value)
+      );
   }
 
-  // Compose actions
-  triggerFileUpload() {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.onchange = (e: any) => {
-      const file = e.target.files[0];
-      if (file) {
-        alert(`File selected: ${file.name}`);
-        this.composeBody += `\n[Attached: ${file.name}]`;
-      }
-    };
-    input.click();
-  }
-
-  insertLink() {
-    const url = prompt('Enter the URL:', 'https://');
-    if (url) {
-      this.composeBody += ` ${url} `;
-    }
-  }
-
-  openDrive() {
-    alert('Google Drive integration: Selecting file...');
-    this.composeBody += '\n[Drive File: Project_Deep_Blue.pdf]';
-  }
-
-  toggleFormatting() {
-    alert('Formatting toolbar toggled');
-  }
-
-  insertEmoticon() {
-    this.composeBody += ' 😊 ';
-  }
-
-  sendEmail() {
-    if (!this.composeTo) return;
-
-    const newEmail: Email = {
-      id: Date.now(),
+  private buildMessage(folder: 'sent' | 'draft'): Email {
+    return {
+      id: this.draftId ?? this.nextId++,
       sender: 'Me',
+      senderEmail: 'me@example.com',
+      recipient: this.composeTo.trim(),
       avatar: '',
-      subject: this.composeSubject || '(No Subject)',
-      snippet: this.composeBody || '',
+      subject: this.composeSubject.trim() || '(No Subject)',
+      snippet: this.composeBody,
       time: 'Just now',
       isRead: true,
       isStarred: false,
-      label: 'Sent',
-      labelColor: '#4880FF'
+      folder
     };
-
-    this.emails.update(list => [newEmail, ...list]);
-    this.setView('list');
-    this.currentFilter.set('sent');
   }
 
-  refreshInbox() {
-    // Simple mock refresh
-    const current = this.emails();
-    this.emails.set([...current]);
+  private storeMessage(message: Email): void {
+    this.emails.update(list => [
+      message,
+      ...list.filter(email => email.id !== message.id)
+    ]);
+
+    this.persist();
+  }
+
+  saveDraft(): void {
+    if (
+      this.draftId === null &&
+      !this.composeTo.trim() &&
+      !this.composeSubject.trim() &&
+      !this.composeBody.trim()
+    ) {
+      this.setView('list');
+      return;
+    }
+
+    this.storeMessage(this.buildMessage('draft'));
+    this.resetCompose();
+    this.currentFilter.set('draft');
+    this.searchTerm = '';
+    this.page.set(1);
     this.selectedIds.set(new Set());
+    this.setView('list');
   }
 
-  private resetCompose() {
+  editDraft(email: Email): void {
+    this.setView('compose');
+
+    this.draftId = email.id;
+    this.composeTo = email.recipient || '';
+    this.composeSubject = email.subject === '(No Subject)'
+      ? '' : email.subject;
+    this.composeBody = email.snippet;
+  }
+
+  closeCompose(): void {
+    this.saveDraft();
+  }
+
+  discardCompose(): void {
+    if (this.draftId !== null) {
+      this.moveMessages(new Set([this.draftId]), 'trash');
+    }
+
+    this.resetCompose();
+    this.setView('list');
+  }
+
+  sendEmail(): void {
+    if (!this.validRecipients()) return;
+
+    this.storeMessage(this.buildMessage('sent'));
+    this.resetCompose();
+    this.currentFilter.set('sent');
+    this.searchTerm = '';
+    this.page.set(1);
+    this.selectedIds.set(new Set());
+    this.setView('list');
+  }
+
+  printEmail(): void {
+    window.print();
+  }
+
+  insertLink(): void {
+    const url = window.prompt('Enter an HTTPS URL:', 'https://');
+
+    if (!url) return;
+
+    try {
+      const parsed = new URL(url);
+
+      if (parsed.protocol === 'https:' ||
+          parsed.protocol === 'http:') {
+        this.composeBody += ` ${parsed.href} `;
+      }
+    } catch {
+      // Ignore invalid links.
+    }
+  }
+
+  insertEmoticon(): void {
+    this.composeBody += ' 😊 ';
+  }
+
+  refreshInbox(): void {
+    this.emails.set([...this.emails()]);
+    this.selectedIds.set(new Set());
+    this.page.set(Math.min(this.page(), this.totalPages()));
+  }
+
+  private resetCompose(): void {
+    this.draftId = null;
     this.composeTo = '';
     this.composeSubject = '';
     this.composeBody = '';
   }
 }
-
