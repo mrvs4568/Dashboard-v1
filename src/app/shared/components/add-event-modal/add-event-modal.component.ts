@@ -1,209 +1,479 @@
-import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
-import { CommonModule, formatDate } from '@angular/common';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { MatDialogRef, MatDialogModule } from '@angular/material/dialog';
+import {
+  Component,
+  inject,
+  signal,
+  ChangeDetectionStrategy
+} from '@angular/core';
+
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+
+import {
+  MAT_DIALOG_DATA,
+  MatDialogRef,
+  MatDialogModule
+} from '@angular/material/dialog';
+
 import { MatIconModule } from '@angular/material/icon';
-import { CalendarService } from '../../../core/services/calendar.service';
+import { MatButtonModule } from '@angular/material/button';
+
+import {
+  CalendarService,
+  CalendarEvent
+} from '../../../core/services/calendar.service';
+
+export interface EventDialogData {
+  date?: Date;
+  event?: CalendarEvent;
+}
 
 @Component({
   selector: 'app-add-event-modal',
   standalone: true,
   imports: [
     CommonModule,
-    ReactiveFormsModule,
+    FormsModule,
     MatDialogModule,
-    MatIconModule
+    MatIconModule,
+    MatButtonModule
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="modal-container bg-white relative">
-      <!-- Decorative background blur -->
-      <div class="absolute top-0 right-0 w-64 h-64 bg-primary/5 rounded-full blur-[60px] pointer-events-none"></div>
+    <div class="event-dialog">
+      <header class="dialog-header">
+        <div class="header-icon">
+          <mat-icon>{{ isEdit ? 'edit_calendar' : 'event_note' }}</mat-icon>
+        </div>
 
-      <div class="header relative p-8 pb-6 border-b border-gray-100/60">
-        <div class="flex justify-between items-start z-10 relative">
-          <div class="flex items-center gap-5">
-            <div class="icon-box w-14 h-14 rounded-2xl flex items-center justify-center bg-white shadow-[0_2px_12px_rgba(0,0,0,0.04)] border border-gray-100 text-primary">
-              <mat-icon class="text-[28px] w-[28px] h-[28px]">event_note</mat-icon>
+        <div class="heading">
+          <h2>{{ isEdit ? 'Edit Event' : 'New Event' }}</h2>
+          <p>{{ isEdit ? 'Update your schedule' : 'Schedule a new activity' }}</p>
+        </div>
+
+        <button mat-icon-button
+          aria-label="Close dialog"
+          (click)="onClose()">
+          <mat-icon>close</mat-icon>
+        </button>
+      </header>
+
+      <form (ngSubmit)="onSubmit()">
+        <div class="dialog-body">
+          <label for="event-title">Event title</label>
+
+          <input id="event-title"
+            name="title"
+            [(ngModel)]="title"
+            maxlength="120"
+            placeholder="e.g., Design Sync"
+            required>
+
+          <label for="event-date">Date</label>
+
+          <input id="event-date"
+            name="date"
+            type="date"
+            [(ngModel)]="date"
+            required>
+
+          <div class="time-grid">
+            <div class="field">
+              <label for="start-time">Start time</label>
+              <input id="start-time"
+                name="startTime"
+                type="time"
+                [(ngModel)]="startTime">
             </div>
-            <div>
-              <h2 class="text-2xl font-bold text-gray-900 m-0 tracking-tight font-sans">New Event</h2>
-              <p class="text-[14px] text-gray-500 mt-1 font-medium">Schedule a new activity</p>
+
+            <div class="field">
+              <label for="end-time">End time</label>
+              <input id="end-time"
+                name="endTime"
+                type="time"
+                [(ngModel)]="endTime">
             </div>
           </div>
-          <button type="button" (click)="onClose()" class="w-9 h-9 flex items-center justify-center rounded-full bg-gray-50 hover:bg-gray-100 text-gray-400 hover:text-gray-700 transition-colors border border-gray-200/50">
-            <mat-icon class="text-[20px] w-[20px] h-[20px]">close</mat-icon>
-          </button>
-        </div>
-      </div>
 
-      <form [formGroup]="eventForm" (ngSubmit)="onSubmit()" class="flex flex-col p-8 pt-6 gap-6 relative z-10">
+          <p class="field-hint">
+            Leave both times empty for an all-day event.
+          </p>
 
-        <!-- Title Input -->
-        <div class="form-group flex flex-col gap-2.5">
-          <label class="text-[13px] font-semibold text-gray-700 uppercase tracking-wide">Event Title</label>
-          <div class="input-wrapper relative flex items-center">
-            <mat-icon class="absolute left-4 text-gray-400 z-10 text-[22px] w-[22px] h-[22px]">title</mat-icon>
-            <input type="text" formControlName="title" placeholder="e.g., Design Sync"
-              class="premium-input w-full pl-12 pr-4 py-3.5 rounded-xl border border-gray-200 bg-gray-50/50 focus:bg-white focus:ring-[3px] focus:ring-primary/10 focus:border-primary transition-all outline-none text-gray-800 placeholder:text-gray-400 font-medium text-[15px]">
-            </div>
-            @if (eventForm.get('title')?.touched && eventForm.get('title')?.hasError('required')) {
-              <span class="text-red-500 text-xs font-medium ml-1">Event title is required</span>
+          <label for="event-description">Description</label>
+
+          <textarea id="event-description"
+            name="description"
+            [(ngModel)]="description"
+            maxlength="2000"
+            rows="3"
+            placeholder="Add event details..."></textarea>
+
+          <label>Event color</label>
+
+          <div class="color-options">
+            @for (color of colorOptions; track color.value) {
+              <button type="button"
+                class="color-swatch"
+                [style.background]="color.hex"
+                [class.selected]="colorClass === color.value"
+                [attr.aria-label]="color.name"
+                [attr.aria-pressed]="colorClass === color.value"
+                [title]="color.name"
+                (click)="colorClass = color.value">
+
+                @if (colorClass === color.value) {
+                  <mat-icon>check</mat-icon>
+                }
+              </button>
             }
           </div>
 
-          <!-- Date Input -->
-          <div class="form-group flex flex-col gap-2.5">
-            <label class="text-[13px] font-semibold text-gray-700 uppercase tracking-wide">Date</label>
-            <div class="input-wrapper relative flex items-center">
-              <input type="date" formControlName="date"
-                class="premium-input w-full px-4 py-3.5 rounded-xl border border-gray-200 bg-gray-50/50 focus:bg-white focus:ring-[3px] focus:ring-primary/10 focus:border-primary transition-all outline-none text-gray-800 font-medium text-[15px]">
-              </div>
-              @if (eventForm.get('date')?.touched && eventForm.get('date')?.hasError('required')) {
-                <span class="text-red-500 text-xs font-medium ml-1">Date is required</span>
-              }
-            </div>
+          @if (error()) {
+            <p class="error-message" role="alert">
+              {{ error() }}
+            </p>
+          }
 
-            <!-- Color Theme -->
-            <div class="color-picker-section mt-1">
-              <label class="text-[13px] font-semibold text-gray-700 uppercase tracking-wide mb-3 block">Color Theme</label>
-              <div class="flex gap-4">
-                @for (color of colorOptions; track color.value) {
-                  <button type="button"
-                    class="color-swatch-premium shadow-sm"
-                    [ngClass]="color.value"
-                    [class.selected]="eventForm.get('colorClass')?.value === color.value"
-                    (click)="eventForm.get('colorClass')?.setValue(color.value)">
-                  @if (eventForm.get('colorClass')?.value === color.value) {
-                    <mat-icon class="check-icon">check</mat-icon>
-                  }
+          @if (confirmingDelete()) {
+            <div class="delete-confirmation">
+              <strong>Delete this event?</strong>
+              <p>This action cannot be undone.</p>
+
+              <div class="confirm-actions">
+                <button type="button"
+                  mat-stroked-button
+                  (click)="confirmingDelete.set(false)">
+                  Keep Event
                 </button>
-              }
-            </div>
-          </div>
 
-          <!-- Actions -->
-          <div class="flex gap-4 mt-4 pt-6 border-t border-gray-100/80">
-            <button type="button" class="flex-1 py-3.5 px-4 font-semibold rounded-xl text-gray-600 bg-white border border-gray-200 hover:bg-gray-50 hover:text-gray-800 transition-all" (click)="onClose()">
+                <button type="button"
+                  class="danger-btn"
+                  (click)="deleteEvent()">
+                  Confirm Delete
+                </button>
+              </div>
+            </div>
+          }
+        </div>
+
+        <footer class="dialog-footer">
+          @if (isEdit && !confirmingDelete()) {
+            <button type="button"
+              class="delete-btn"
+              (click)="confirmingDelete.set(true)">
+              <mat-icon>delete_outline</mat-icon>
+              Delete
+            </button>
+          }
+
+          <div class="save-actions">
+            <button type="button"
+              mat-stroked-button
+              (click)="onClose()">
               Cancel
             </button>
+
             <button type="submit"
-              class="flex-1 py-3.5 px-4 rounded-xl font-bold text-white transition-all duration-300"
-              [ngClass]="eventForm.invalid ? 'bg-gray-300 text-gray-500 cursor-not-allowed shadow-none' : 'bg-primary hover:bg-primary/95 shadow-[0_8px_16px_-4px_rgba(72,128,255,0.4)] hover:-translate-y-0.5'"
-              [disabled]="eventForm.invalid">
-              Add Event
+              mat-flat-button
+              color="primary"
+              [disabled]="confirmingDelete()">
+              {{ isEdit ? 'Save Changes' : 'Add Event' }}
             </button>
           </div>
-        </form>
-      </div>
-    `,
-  changeDetection: ChangeDetectionStrategy.Eager,
+        </footer>
+      </form>
+    </div>
+  `,
   styles: [`
     :host {
       display: block;
-      background: white;
-      border-radius: 28px;
-      overflow: hidden;
-      box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.18);
+      color: var(--text-main);
+      background: var(--surface);
     }
 
-    .modal-container {
-      max-width: 460px;
+    .event-dialog {
       width: 100%;
+      max-height: 90dvh;
+      overflow-y: auto;
     }
 
-    /* Override input date icon if needed */
-    input[type="date"]::-webkit-calendar-picker-indicator {
-      cursor: pointer;
-      opacity: 0.6;
-      transition: opacity 0.2s;
-    }
-    input[type="date"]::-webkit-calendar-picker-indicator:hover {
-      opacity: 1;
-    }
-
-    .color-swatch-premium {
-      width: 48px;
-      height: 48px;
-      border-radius: 16px;
-      border: 2px solid white;
-      cursor: pointer;
+    .dialog-header {
       display: flex;
       align-items: center;
-      justify-content: center;
-      transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-      opacity: 0.8;
-      position: relative;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      gap: 12px;
+      padding: 20px;
+      border-bottom: 1px solid var(--border-color);
+    }
 
-      &:hover {
-        opacity: 1;
-        transform: translateY(-2px) scale(1.05);
-        box-shadow: 0 6px 12px rgba(0,0,0,0.1);
+    .header-icon {
+      width: 46px;
+      height: 46px;
+      display: grid;
+      place-items: center;
+      border-radius: 12px;
+      color: var(--primary);
+      background: rgba(72,128,255,.12);
+      flex-shrink: 0;
+    }
+
+    .heading {
+      flex: 1;
+      min-width: 0;
+    }
+
+    h2 {
+      font-size: 21px;
+      font-weight: 700;
+      margin: 0 0 4px;
+    }
+
+    .heading p {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin: 0;
+    }
+
+    .dialog-body {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 20px;
+    }
+
+    label {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    input, textarea {
+      width: 100%;
+      min-width: 0;
+      box-sizing: border-box;
+      padding: 12px;
+      border: 1px solid var(--border-color);
+      border-radius: 9px;
+      background: var(--bg-color);
+      color: var(--text-main);
+      font: inherit;
+      font-size: 14px;
+    }
+
+    input:focus, textarea:focus {
+      outline: 2px solid var(--primary);
+      outline-offset: 1px;
+    }
+
+    textarea {
+      resize: vertical;
+    }
+
+    .time-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .field-hint {
+      margin: 0 0 6px;
+      color: var(--text-muted);
+      font-size: 12px;
+    }
+
+    .color-options {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 6px 0;
+    }
+
+    .color-swatch {
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border-radius: 10px;
+      border: 0;
+      color: white;
+      cursor: pointer;
+    }
+
+    .color-swatch.selected {
+      outline: 2px solid var(--primary);
+      outline-offset: 3px;
+    }
+
+    .dialog-footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 16px 20px;
+      border-top: 1px solid var(--border-color);
+      background: var(--surface);
+    }
+
+    .save-actions, .confirm-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .save-actions {
+      margin-left: auto;
+    }
+
+    .delete-btn {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      color: #ef4444;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .error-message, .delete-confirmation {
+      padding: 12px;
+      border-radius: 8px;
+      background: rgba(239,68,68,.10);
+      color: #ef4444;
+      font-size: 13px;
+    }
+
+    .delete-confirmation p {
+      margin: 8px 0 12px;
+    }
+
+    .danger-btn {
+      border: 0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: #dc2626;
+      color: white;
+      cursor: pointer;
+    }
+
+    @media (max-width: 380px) {
+      .dialog-header, .dialog-body {
+        padding: 14px;
       }
 
-      &.selected {
-        opacity: 1;
-        transform: scale(1.1) translateY(-2px);
-        border-radius: 12px;
+      .time-grid {
+        grid-template-columns: 1fr;
       }
 
-      &.bg-blue { background: #4880FF; color: #4880FF; outline: 2px solid transparent; &.selected { outline-color: #4880FF; outline-offset: 3px; } }
-      &.bg-orange { background: #FF8F6B; color: #FF8F6B; outline: 2px solid transparent; &.selected { outline-color: #FF8F6B; outline-offset: 3px; } }
-      &.bg-green { background: #00B69B; color: #00B69B; outline: 2px solid transparent; &.selected { outline-color: #00B69B; outline-offset: 3px; } }
-      &.bg-purple { background: #8280FF; color: #8280FF; outline: 2px solid transparent; &.selected { outline-color: #8280FF; outline-offset: 3px; } }
-      &.bg-red { background: #F93C65; color: #F93C65; outline: 2px solid transparent; &.selected { outline-color: #F93C65; outline-offset: 3px; } }
-
-      .check-icon {
-        color: white;
-        font-size: 24px;
-        width: 24px;
-        height: 24px;
-        filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2));
+      .dialog-footer {
+        padding: 12px;
       }
     }
   `]
 })
 export class AddEventModalComponent {
-  private fb = inject(FormBuilder);
-  private dialogRef = inject(MatDialogRef<AddEventModalComponent>);
-  private calendarService = inject(CalendarService);
+  private readonly calendarService = inject(CalendarService);
 
-  colorOptions = [
-    { value: 'bg-blue' },
-    { value: 'bg-orange' },
-    { value: 'bg-purple' },
-    { value: 'bg-green' },
-    { value: 'bg-red' },
+  private readonly dialogRef = inject(
+    MatDialogRef<AddEventModalComponent>
+  );
+
+  readonly data = inject(
+    MAT_DIALOG_DATA,
+    { optional: true }
+  ) as EventDialogData | null;
+
+  readonly isEdit = !!this.data?.event;
+
+  readonly error = signal('');
+  readonly confirmingDelete = signal(false);
+
+  readonly colorOptions = [
+    { value: 'bg-blue', hex: '#4880FF', name: 'Blue' },
+    { value: 'bg-orange', hex: '#FF8F6B', name: 'Orange' },
+    { value: 'bg-purple', hex: '#8B5CF6', name: 'Purple' },
+    { value: 'bg-green', hex: '#10B981', name: 'Green' },
+    { value: 'bg-red', hex: '#E11D48', name: 'Red' }
   ];
 
-  eventForm = this.fb.group({
-    title: ['', Validators.required],
-    date: [formatDate(new Date(), 'yyyy-MM-dd', 'en-US'), Validators.required],
-    colorClass: ['bg-blue', Validators.required]
-  });
+  title = this.data?.event?.title || '';
 
-  onClose() {
+  date = this.calendarService.formatDate(
+    this.data?.event?.date ||
+    this.data?.date ||
+    new Date()
+  );
+
+  description = this.data?.event?.description || '';
+  startTime = this.data?.event?.startTime || '';
+  endTime = this.data?.event?.endTime || '';
+  colorClass = this.data?.event?.colorClass || 'bg-blue';
+
+  onClose(): void {
     this.dialogRef.close();
   }
 
-  onSubmit() {
-    if (this.eventForm.valid) {
-      const formValue = this.eventForm.getRawValue();
+  onSubmit(): void {
+    if (this.confirmingDelete()) return;
 
-      // Parse the date directly from the selected yyyy-mm-dd
-      const dateParts = formValue.date?.split('-') || [];
-      let eventDate = new Date();
-      if (dateParts.length === 3) {
-        eventDate = new Date(parseInt(dateParts[0], 10), parseInt(dateParts[1], 10) - 1, parseInt(dateParts[2], 10));
-      }
+    this.error.set('');
 
-      this.calendarService.addEvent({
-        title: formValue.title || '',
-        date: eventDate,
-        colorClass: formValue.colorClass || 'bg-blue'
-      });
+    const date = this.calendarService.parseDate(this.date);
+
+    if (!date) {
+      this.error.set('Select a valid event date.');
+      return;
+    }
+
+    if (!this.title.trim() || this.title.trim().length > 120) {
+      this.error.set('Enter a valid event title.');
+      return;
+    }
+
+    if (this.endTime &&
+        (!this.startTime || this.endTime <= this.startTime)) {
+      this.error.set('End time must be later than start time.');
+      return;
+    }
+
+    const input = {
+      title: this.title,
+      date,
+      description: this.description,
+      startTime: this.startTime,
+      endTime: this.endTime,
+      colorClass: this.colorClass
+    };
+
+    const saved = this.data?.event
+      ? this.calendarService.updateEvent({
+          ...input,
+          id: this.data.event.id
+        })
+      : this.calendarService.addEvent(input);
+
+    if (!saved) {
+      this.error.set('Unable to save. Check the event information.');
+      return;
+    }
+
+    this.dialogRef.close(true);
+  }
+
+  deleteEvent(): void {
+    if (!this.confirmingDelete() || !this.data?.event) {
+      return;
+    }
+
+    if (this.calendarService.deleteEvent(this.data.event.id)) {
       this.dialogRef.close(true);
+    } else {
+      this.error.set('Event is no longer available.');
+      this.confirmingDelete.set(false);
     }
   }
 }
-
