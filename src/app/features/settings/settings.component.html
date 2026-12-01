@@ -2,26 +2,30 @@
   <div class="page-header">
     <div class="header-titles">
       <h1>Settings</h1>
-      <p>Demo settings: profile updates last for this session; notifications and security are not connected to a backend.</p>
+      <p>Manage your demo profile, appearance and preferences. Changes are stored locally on this device.</p>
     </div>
   </div>
 
   <div class="settings-container">
     <aside class="settings-sidebar">
       <nav class="settings-nav">
-        <button class="nav-item" [class.active]="activeTab() === 'profile'" (click)="setTab('profile')">
+        <button class="nav-item" [class.active]="activeTab() === 'profile'"
+          [attr.aria-current]="activeTab() === 'profile' ? 'page' : null" (click)="setTab('profile')">
           <svg lucideUser size="20"></svg>
           <span>Profile</span>
         </button>
-        <button class="nav-item" [class.active]="activeTab() === 'notifications'" (click)="setTab('notifications')">
+        <button class="nav-item" [class.active]="activeTab() === 'notifications'"
+          [attr.aria-current]="activeTab() === 'notifications' ? 'page' : null" (click)="setTab('notifications')">
           <svg lucideBell size="20"></svg>
           <span>Notifications</span>
         </button>
-        <button class="nav-item" [class.active]="activeTab() === 'appearance'" (click)="setTab('appearance')">
+        <button class="nav-item" [class.active]="activeTab() === 'appearance'"
+          [attr.aria-current]="activeTab() === 'appearance' ? 'page' : null" (click)="setTab('appearance')">
           <svg lucidePalette size="20"></svg>
           <span>Appearance</span>
         </button>
-        <button class="nav-item" [class.active]="activeTab() === 'security'" (click)="setTab('security')">
+        <button class="nav-item" [class.active]="activeTab() === 'security'"
+          [attr.aria-current]="activeTab() === 'security' ? 'page' : null" (click)="setTab('security')">
           <svg lucideShield size="20"></svg>
           <span>Security</span>
         </button>
@@ -30,8 +34,12 @@
 
     <main class="settings-content">
       @if (savedMessage()) {
-        <div class="save-toast">
-          <svg lucideCheck size="18"></svg>
+        <div class="save-toast"
+          [class.error]="messageType() === 'error'"
+          role="status">
+          @if (messageType() === 'success') {
+            <svg lucideCheck size="18"></svg>
+          }
           <span>{{ savedMessage() }}</span>
         </div>
       }
@@ -39,56 +47,108 @@
       @if (activeTab() === 'profile') {
         <div class="content-section fade-in">
           <h2>Public Profile</h2>
-          <p class="section-desc">This is how others will see you on the site.</p>
+          <p class="section-desc">Customize the demo profile shown throughout your dashboard.</p>
           <mat-divider></mat-divider>
 
           <form [formGroup]="profileForm" (ngSubmit)="saveProfile()" class="settings-form">
             <div class="avatar-section">
-              <div class="avatar-preview">{{ userService.currentUser().name.slice(0, 2).toUpperCase() }}</div>
-              <div class="avatar-actions">
-                <button type="button" mat-stroked-button color="primary">Change avatar</button>
-                <button type="button" mat-button color="warn">Remove</button>
+              <div class="avatar-preview">
+                <img [src]="userService.currentUser().avatar"
+                  alt="Current profile avatar">
+              </div>
+
+              <div class="avatar-controls">
+                <input #avatarInput type="file" hidden
+                  accept="image/png,image/jpeg,image/webp"
+                  (change)="uploadAvatar($event)">
+
+                <div class="avatar-actions">
+                  <button type="button" mat-stroked-button
+                    color="primary"
+                    [disabled]="avatarLoading()"
+                    (click)="avatarInput.click()">
+                    {{ avatarLoading() ? 'Loading...' : 'Change avatar' }}
+                  </button>
+
+                  <button type="button" mat-button color="warn"
+                    (click)="removeAvatar()">
+                    Remove
+                  </button>
+                </div>
+
+                <p class="note">
+                  PNG, JPEG or WebP. Maximum 500 KB.
+                  Saved locally.
+                </p>
               </div>
             </div>
 
             <div class="form-row">
               <mat-form-field appearance="outline" class="w-full">
                 <mat-label>First name</mat-label>
-                <input matInput formControlName="firstName">
+                <input matInput formControlName="firstName" maxlength="100">
+                <mat-error>Enter a valid first name.</mat-error>
               </mat-form-field>
               <mat-form-field appearance="outline" class="w-full">
                 <mat-label>Last name</mat-label>
-                <input matInput formControlName="lastName">
+                <input matInput formControlName="lastName" maxlength="100">
               </mat-form-field>
             </div>
 
             <mat-form-field appearance="outline" class="w-full">
               <mat-label>Email address</mat-label>
-              <input matInput formControlName="email" type="email">
+              <input matInput formControlName="email"
+                  type="email" maxlength="254">
+                <mat-error>Enter a valid email address.</mat-error>
             </mat-form-field>
 
             <mat-form-field appearance="outline" class="w-full">
               <mat-label>Job Title</mat-label>
-              <input matInput formControlName="title">
+              <input matInput formControlName="title" maxlength="100">
             </mat-form-field>
 
             <mat-form-field appearance="outline" class="w-full">
               <mat-label>Bio</mat-label>
-              <textarea matInput formControlName="bio" rows="4" placeholder="Tell us about yourself"></textarea>
+              <textarea matInput formControlName="bio" rows="4" maxlength="500" placeholder="Tell us about yourself"></textarea>
             </mat-form-field>
 
             <mat-form-field appearance="outline" class="w-full">
               <mat-label>Timezone</mat-label>
               <mat-select formControlName="timezone">
-                <mat-option value="UTC">UTC (Coordinated Universal Time)</mat-option>
-                <mat-option value="EST">EST (Eastern Standard Time)</mat-option>
-                <mat-option value="PST">PST (Pacific Standard Time)</mat-option>
-                <mat-option value="CST">CST (Central Standard Time)</mat-option>
+                @for (zone of timezones; track zone) {
+                  <mat-option [value]="zone">
+                    {{ zone }}
+                  </mat-option>
+                }
               </mat-select>
             </mat-form-field>
 
+            <p class="note">
+              Timezone is a saved preference; existing dashboard
+              timestamps are not converted automatically.
+            </p>
+
+            @if (userService.storageUnavailable()) {
+              <p class="storage-warning" role="alert">
+                Browser storage unavailable. Profile changes
+                are session-only.
+              </p>
+            }
+
             <div class="form-actions">
-              <button mat-flat-button color="primary" type="submit">Update profile</button>
+              <button mat-flat-button color="primary" type="submit">
+                Update profile
+              </button>
+
+              <button mat-stroked-button type="button"
+                (click)="discardProfileChanges()">
+                Discard changes
+              </button>
+
+              <button mat-button type="button"
+                (click)="resetProfile()">
+                Restore defaults
+              </button>
             </div>
           </form>
         </div>
@@ -97,7 +157,7 @@
       @if (activeTab() === 'notifications') {
         <div class="content-section fade-in">
           <h2>Notifications</h2>
-          <p class="section-desc">Choose what you want to be notified about.</p>
+          <p class="section-desc">Save your notification preferences locally. Email and push delivery are not connected to a backend.</p>
           <mat-divider></mat-divider>
 
           <form [formGroup]="notificationsForm" (ngSubmit)="saveNotifications()" class="settings-form">
@@ -107,33 +167,40 @@
                   <h4>Email Alerts</h4>
                   <p>Receive email notifications for important updates.</p>
                 </div>
-                <mat-slide-toggle formControlName="emailAlerts" color="primary"></mat-slide-toggle>
+                <mat-slide-toggle aria-label="Email alerts" formControlName="emailAlerts" color="primary"></mat-slide-toggle>
               </div>
               <div class="toggle-item">
                 <div class="toggle-info">
                   <h4>Push Notifications</h4>
                   <p>Receive push notifications when you're online.</p>
                 </div>
-                <mat-slide-toggle formControlName="pushNotifications" color="primary"></mat-slide-toggle>
+                <mat-slide-toggle aria-label="Push notifications" formControlName="pushNotifications" color="primary"></mat-slide-toggle>
               </div>
               <div class="toggle-item">
                 <div class="toggle-info">
                   <h4>Marketing Emails</h4>
                   <p>Receive emails about new products, features, and more.</p>
                 </div>
-                <mat-slide-toggle formControlName="marketingEmails" color="primary"></mat-slide-toggle>
+                <mat-slide-toggle aria-label="Marketing emails" formControlName="marketingEmails" color="primary"></mat-slide-toggle>
               </div>
               <div class="toggle-item">
                 <div class="toggle-info">
                   <h4>Weekly Report</h4>
                   <p>Receive a weekly summary of your account activity.</p>
                 </div>
-                <mat-slide-toggle formControlName="weeklyReport" color="primary"></mat-slide-toggle>
+                <mat-slide-toggle aria-label="Weekly report" formControlName="weeklyReport" color="primary"></mat-slide-toggle>
               </div>
             </div>
 
             <div class="form-actions">
-              <button mat-flat-button color="primary" type="submit">Save preferences</button>
+              <button mat-flat-button color="primary" type="submit">
+                Save preferences
+              </button>
+
+              <button mat-stroked-button type="button"
+                (click)="resetNotifications()">
+                Restore defaults
+              </button>
             </div>
           </form>
         </div>
@@ -146,7 +213,10 @@
           <mat-divider></mat-divider>
 
           <div class="appearance-grid">
-            <div class="theme-card">
+            <button type="button" class="theme-card"
+              [class.active]="themeService.themeMode() === 'light'"
+              [attr.aria-pressed]="themeService.themeMode() === 'light'"
+              (click)="selectTheme('light')">
               <div class="theme-preview light-theme">
                 <div class="preview-header"></div>
                 <div class="preview-body">
@@ -155,9 +225,12 @@
                 </div>
               </div>
               <span>Light</span>
-            </div>
+            </button>
             
-            <div class="theme-card active">
+            <button type="button" class="theme-card"
+              [class.active]="themeService.themeMode() === 'dark'"
+              [attr.aria-pressed]="themeService.themeMode() === 'dark'"
+              (click)="selectTheme('dark')">
               <div class="theme-preview dark-theme">
                 <div class="preview-header"></div>
                 <div class="preview-body">
@@ -166,9 +239,12 @@
                 </div>
               </div>
               <span>Dark</span>
-            </div>
+            </button>
 
-            <div class="theme-card">
+            <button type="button" class="theme-card"
+              [class.active]="themeService.themeMode() === 'system'"
+              [attr.aria-pressed]="themeService.themeMode() === 'system'"
+              (click)="selectTheme('system')">
               <div class="theme-preview system-theme">
                 <div class="preview-header"></div>
                 <div class="preview-body">
@@ -177,9 +253,20 @@
                 </div>
               </div>
               <span>System</span>
-            </div>
+            </button>
           </div>
-          <p class="note">Theme settings are applied instantly globally via the top bar toggle.</p>
+          <p class="note">Theme changes apply throughout the dashboard immediately. System mode follows your device appearance.</p>
+          <p class="note">
+            Current appearance:
+            {{ themeService.isDarkMode() ? 'Dark' : 'Light' }}
+          </p>
+
+          @if (themeService.storageUnavailable()) {
+            <p class="storage-warning" role="alert">
+              Browser storage unavailable. Theme changes
+              are session-only.
+            </p>
+          }
         </div>
       }
 
@@ -211,9 +298,9 @@
               <div class="toggle-item">
                 <div class="toggle-info">
                   <h4>Two-Factor Authentication</h4>
-                  <p>Add an extra layer of security to your account.</p>
+                  <p>Requires an authentication backend. Unavailable in this demo.</p>
                 </div>
-                <mat-slide-toggle formControlName="twoFactorAuth" color="primary"></mat-slide-toggle>
+                <mat-slide-toggle aria-label="Two-factor authentication" formControlName="twoFactorAuth" color="primary"></mat-slide-toggle>
               </div>
             </div>
 

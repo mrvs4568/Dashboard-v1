@@ -40,7 +40,7 @@ echarts.use([LineChart, BarChart, PieChart, HeatmapChart, TooltipComponent, Grid
 export class AnalyticsDashboardComponent {
   private readonly themeService = inject(ThemeService);
 
-  readonly isDarkMode = this.themeService.isDarkMode.asReadonly();
+  readonly isDarkMode = this.themeService.isDarkMode;
 
   toggleTheme(): void {
     this.themeService.toggleTheme();
