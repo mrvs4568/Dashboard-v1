@@ -49,7 +49,7 @@ type Trend = 'up' | 'down' | 'flat';
 export class AiDashboardComponent {
 
   private readonly themeService = inject(ThemeService);
-  readonly isDark = this.themeService.isDarkMode.asReadonly();
+  readonly isDark = this.themeService.isDarkMode;
 
   private readonly axisColor = computed(() =>
     this.isDark() ? '#94a3b8' : '#64748b'

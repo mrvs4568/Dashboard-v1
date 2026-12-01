@@ -358,3 +358,146 @@
     padding: 16px;
   }
 }
+
+/* Functional settings and responsive improvements */
+
+.settings-page {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.settings-content {
+  width: 100%;
+}
+
+.settings-form {
+  min-width: 0;
+
+  ::ng-deep .mat-mdc-form-field-subscript-wrapper {
+    display: block;
+  }
+}
+
+.avatar-preview {
+  flex-shrink: 0;
+  overflow: hidden;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+}
+
+.avatar-controls {
+  min-width: 0;
+
+  .note {
+    margin-bottom: 0;
+  }
+}
+
+.avatar-actions,
+.form-actions {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.appearance-grid {
+  .theme-card {
+    border: 0;
+    background: transparent;
+    padding: 4px;
+    font: inherit;
+    border-radius: 12px;
+
+    &:focus-visible {
+      outline: 2px solid #6366f1;
+      outline-offset: 4px;
+    }
+
+    .theme-preview {
+      box-sizing: border-box;
+    }
+  }
+}
+
+.save-toast {
+  position: static;
+  margin-bottom: 16px;
+  box-sizing: border-box;
+  background: #047857;
+  overflow-wrap: anywhere;
+
+  &.error {
+    background: #b91c1c;
+  }
+}
+
+.storage-warning {
+  border: 1px solid #d97706;
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.toggle-info {
+  min-width: 0;
+}
+
+.toggle-item {
+  gap: 16px;
+
+  mat-slide-toggle {
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .settings-page {
+    padding: 12px;
+    gap: 20px;
+  }
+
+  .settings-container {
+    gap: 16px;
+  }
+
+  .settings-sidebar {
+    min-width: 0;
+  }
+
+  .settings-content .content-section {
+    padding: 16px;
+    border-radius: 16px;
+
+    mat-divider {
+      margin: 0 -16px 20px;
+    }
+  }
+
+  .avatar-section {
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  .form-actions button {
+    max-width: 100%;
+    flex: 1 1 auto;
+  }
+
+  .toggle-group .toggle-item {
+    padding: 12px;
+  }
+
+  .appearance-grid {
+    gap: 12px;
+
+    .theme-card .theme-preview {
+      width: 110px;
+      height: 80px;
+    }
+  }
+}

@@ -62,7 +62,7 @@ export class EcommerceComponent implements OnInit {
   private readonly themeService = inject(ThemeService);
   private readonly changeDetector = inject(ChangeDetectorRef);
 
-  readonly isDark = this.themeService.isDarkMode.asReadonly();
+  readonly isDark = this.themeService.isDarkMode;
 
   private chartsTheme: boolean | undefined;
 
