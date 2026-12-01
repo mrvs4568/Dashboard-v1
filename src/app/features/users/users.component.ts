@@ -4,6 +4,7 @@ import { Component, ViewChild, AfterViewInit, OnInit, inject, Inject, Optional, 
 import { MatTableModule, MatTableDataSource } from '@angular/material/table';
 import { MatPaginatorModule, MatPaginator } from '@angular/material/paginator';
 import { MatSortModule, MatSort } from '@angular/material/sort';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -15,27 +16,16 @@ import { MatSelectModule } from '@angular/material/select';
 import { LucideX, LucideActivity, LucideSearch, LucideHistory, LucideEdit, LucideTrash2 } from '@lucide/angular';
 import { ActivityLogService, ActivityLog } from '../../core/services/activity-log.service';
 import { map } from 'rxjs/operators';
+import {
+  UsersDirectoryService,
+  UserData,
+  UserInput,
+  UserStatus,
+  USER_ROLES,
+  USER_STATUSES
+} from '../../core/services/users-directory.service';
+import { UserService } from '../../core/services/user.service';
 import { Observable } from 'rxjs';
-
-interface UserData {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  status: 'Active' | 'Inactive';
-  lastActive: string;
-}
-
-const ELEMENT_DATA: UserData[] = [
-  { id: '1', name: 'Moni Roy', email: 'moni.roy@example.com', role: 'Admin', status: 'Active', lastActive: '2 mins ago' },
-  { id: '2', name: 'Jhon Doe', email: 'jhon.doe@example.com', role: 'Editor', status: 'Active', lastActive: '1 day ago' },
-  { id: '3', name: 'Sarah Connor', email: 'sarah.c@example.com', role: 'Contributor', status: 'Inactive', lastActive: '2 days ago' },
-  { id: '4', name: 'James Smith', email: 'james.s@example.com', role: 'Admin', status: 'Active', lastActive: '5 mins ago' },
-  { id: '5', name: 'Lily Evans', email: 'lily.e@example.com', role: 'Editor', status: 'Active', lastActive: '1 hour ago' },
-  { id: '6', name: 'Robert Fox', email: 'robert.f@example.com', role: 'Viewer', status: 'Inactive', lastActive: '1 week ago' },
-  { id: '7', name: 'Aman Khan', email: 'aman.k@example.com', role: 'Admin', status: 'Active', lastActive: 'Just now' },
-  { id: '8', name: 'Zoe Bell', email: 'zoe.b@example.com', role: 'Designer', status: 'Inactive', lastActive: '3 hours ago' },
-];
 
 @Component({
   selector: 'app-user-dialog',
@@ -104,6 +94,12 @@ const ELEMENT_DATA: UserData[] = [
           </mat-form-field>
         </div>
 
+        @if (validationError) {
+          <p class="validation-error" role="alert">
+            {{ validationError }}
+          </p>
+        }
+
         <div class="dialog-actions">
           <button mat-stroked-button type="button" (click)="dialogRef.close()">Cancel</button>
           <button mat-flat-button color="primary" type="submit" [disabled]="userForm.invalid">{{ data ? 'Save Changes' : 'Add User' }}</button>
@@ -141,6 +137,12 @@ const ELEMENT_DATA: UserData[] = [
       flex-direction: column;
       gap: 16px;
     }
+    .validation-error {
+      color: var(--error, #dc2626);
+      padding: 0 24px;
+      font-size: 13px;
+    }
+
     .form-field {
       width: 100%;
     }
@@ -155,6 +157,8 @@ const ELEMENT_DATA: UserData[] = [
 })
 export class UserDialogComponent {
   userForm: FormGroup;
+  readonly directory = inject(UsersDirectoryService);
+  validationError = '';
 
   constructor(
     public dialogRef: MatDialogRef<UserDialogComponent>,
@@ -162,17 +166,33 @@ export class UserDialogComponent {
     @Optional() @Inject(MAT_DIALOG_DATA) public data: UserData | null
   ) {
     this.userForm = this.fb.group({
-      name: [data?.name || '', Validators.required],
-      email: [data?.email || '', [Validators.required, Validators.email]],
+      name: [data?.name || '', [
+        Validators.required,
+        Validators.maxLength(100)
+      ]],
+      email: [data?.email || '', [
+        Validators.required,
+        Validators.email,
+        Validators.maxLength(254)
+      ]],
       role: [data?.role || '', Validators.required],
       status: [data?.status || 'Active', Validators.required]
     });
   }
 
   onSubmit() {
-    if (this.userForm.valid) {
-      this.dialogRef.close(this.userForm.value);
-    }
+    this.userForm.markAllAsTouched();
+
+    if (this.userForm.invalid) return;
+
+    const input = this.userForm.value as UserInput;
+
+    this.validationError =
+      this.directory.validate(input, this.data?.id) ?? '';
+
+    if (this.validationError) return;
+
+    this.dialogRef.close(input);
   }
 }
 
@@ -413,6 +433,7 @@ export class ActivityLogDialogComponent implements OnInit {
   standalone: true,
   imports: [
     MatTableModule,
+    MatCheckboxModule,
     MatPaginatorModule,
     MatSortModule,
     MatCardModule,
@@ -428,7 +449,7 @@ export class ActivityLogDialogComponent implements OnInit {
         <div class="header-actions">
            <div class="search-box">
              <svg lucideSearch size="16" class="search-icon"></svg>
-             <input type="text" placeholder="Search by name, email, or role..." (keyup)="applyFilter($event)" class="search-input">
+             <input type="text" placeholder="Search users..." [value]="searchQuery" (input)="applyFilter($event)" aria-label="Search users" class="search-input">
            </div>
            <button mat-stroked-button class="filter-btn" (click)="viewAllActivity()">
             <svg lucideHistory size="16"></svg>
@@ -440,16 +461,135 @@ export class ActivityLogDialogComponent implements OnInit {
         </div>
       </div>
 
+      <p class="demo-note">
+        Demo user directory. Roles and statuses do not control
+        real authentication or permissions.
+      </p>
+
+      @if (notice) {
+        <p class="user-notice" role="status">{{ notice }}</p>
+      }
+
+      @if (directory.storageUnavailable()) {
+        <p class="user-notice" role="alert">
+          Browser storage unavailable. Changes are session-only.
+        </p>
+      }
+
+      <div class="users-summary">
+        <div class="summary-card">
+          <span>Total Users</span>
+          <strong>{{ totalUsers }}</strong>
+        </div>
+        <div class="summary-card">
+          <span>Active Users</span>
+          <strong>{{ activeUsers }}</strong>
+        </div>
+        <div class="summary-card">
+          <span>Inactive Users</span>
+          <strong>{{ inactiveUsers }}</strong>
+        </div>
+        <div class="summary-card">
+          <span>Administrators</span>
+          <strong>{{ adminUsers }}</strong>
+        </div>
+      </div>
+
+      <div class="directory-toolbar">
+        <label>
+          Role
+          <select [value]="roleFilter"
+            (change)="setRoleFilter($any($event.target).value)">
+            <option value="all">All roles</option>
+            @for (role of roles; track role) {
+              <option [value]="role">{{ role }}</option>
+            }
+          </select>
+        </label>
+
+        <label>
+          Status
+          <select [value]="statusFilter"
+            (change)="setStatusFilter($any($event.target).value)">
+            <option value="all">All statuses</option>
+            @for (status of statuses; track status) {
+              <option [value]="status">{{ status }}</option>
+            }
+          </select>
+        </label>
+
+        <button mat-stroked-button (click)="resetFilters()">
+          Reset Filters
+        </button>
+
+        <button mat-stroked-button (click)="exportCsv()">
+          <mat-icon>download</mat-icon>
+          Export CSV
+        </button>
+      </div>
+
+      <p class="result-count">
+        Showing {{ dataSource.filteredData.length }}
+        of {{ totalUsers }} users
+      </p>
+
+      @if (selectedIds.size > 0) {
+        <div class="bulk-toolbar">
+          <strong>{{ selectedIds.size }} selected</strong>
+
+          <button mat-stroked-button
+            (click)="bulkUpdateStatus('Active')">
+            Activate
+          </button>
+
+          <button mat-stroked-button
+            (click)="bulkUpdateStatus('Inactive')">
+            Deactivate
+          </button>
+
+          <button mat-stroked-button
+            class="bulk-delete"
+            (click)="bulkDeleteUsers()">
+            Delete Selected
+          </button>
+
+          <button mat-button (click)="clearSelection()">
+            Clear Selection
+          </button>
+        </div>
+      }
+
       <mat-card class="table-card">
         <div class="table-container">
           <table mat-table [dataSource]="dataSource" matSort>
+
+            <ng-container matColumnDef="select">
+              <th mat-header-cell *matHeaderCellDef>
+                <mat-checkbox
+                  aria-label="Select all filtered users"
+                  [checked]="allSelected"
+                  [indeterminate]="partiallySelected"
+                  (change)="toggleAll($event.checked)">
+                </mat-checkbox>
+              </th>
+
+              <td mat-cell *matCellDef="let user">
+                <mat-checkbox
+                  [aria-label]="'Select ' + user.name"
+                  [checked]="selectedIds.has(user.id)"
+                  (change)="toggleUser(user.id, $event.checked)">
+                </mat-checkbox>
+              </td>
+            </ng-container>
 
             <ng-container matColumnDef="name">
               <th mat-header-cell *matHeaderCellDef mat-sort-header> Name </th>
               <td mat-cell *matCellDef="let user"> 
                 <div class="user-info-cell">
                   <div class="avatar-cell">
-                    <img [src]="'https://api.dicebear.com/7.x/avataaars/svg?seed=' + user.name" alt="avatar">
+                    <span aria-hidden="true">
+                       {{ getInitials(user.name) }}
+                     </span>
                   </div>
                   {{user.name}} 
                 </div>
@@ -476,7 +616,7 @@ export class ActivityLogDialogComponent implements OnInit {
             </ng-container>
 
             <ng-container matColumnDef="lastActive">
-              <th mat-header-cell *matHeaderCellDef mat-sort-header> Last Active </th>
+              <th mat-header-cell *matHeaderCellDef> Last Active </th>
               <td mat-cell *matCellDef="let user"> {{user.lastActive}} </td>
             </ng-container>
 
@@ -497,16 +637,137 @@ export class ActivityLogDialogComponent implements OnInit {
               </td>
             </ng-container>
 
+            <tr *matNoDataRow>
+              <td class="empty-users"
+                [attr.colspan]="displayedColumns.length">
+                No matching users found.
+              </td>
+            </tr>
+
             <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
             <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
           </table>
         </div>
-        <mat-paginator [pageSizeOptions]="[10, 20, 50]" showFirstLastButtons class="minimal-paginator"></mat-paginator>
+        <mat-paginator [pageSize]="10" [pageSizeOptions]="[10, 20, 50]" showFirstLastButtons class="minimal-paginator"></mat-paginator>
       </mat-card>
     </div>
   `,
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
+    .users-summary {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .summary-card {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 20px;
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      background: var(--surface);
+      color: var(--text-main);
+    }
+
+    .summary-card span {
+      font-size: 13px;
+      opacity: .75;
+    }
+
+    .summary-card strong {
+      font-size: 28px;
+      font-weight: 800;
+    }
+
+    .directory-toolbar, .bulk-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .directory-toolbar label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text-main);
+    }
+
+    .directory-toolbar select {
+      min-height: 40px;
+      padding: 8px 12px;
+      background: var(--surface);
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+    }
+
+    .bulk-toolbar {
+      padding: 12px;
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--text-main);
+    }
+
+    .bulk-delete {
+      color: var(--error, #dc2626);
+    }
+
+    .result-count {
+      margin: 0;
+      color: var(--text-main);
+      font-size: 13px;
+    }
+
+    .mat-column-select {
+      width: 56px;
+    }
+
+    .table-card, .users-page {
+      min-width: 0;
+    }
+
+    @media (max-width: 768px) {
+      .users-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 480px) {
+      .summary-card {
+        padding: 14px;
+      }
+
+      .directory-toolbar label {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      .directory-toolbar select {
+        flex: 1;
+        max-width: 70%;
+      }
+
+      .directory-toolbar button {
+        flex: 1;
+      }
+    }
+
+    .demo-note, .user-notice {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-main);
+      line-height: 1.5;
+    }
+
+    .demo-note {
+      opacity: .7;
+    }
+
     .users-page {
       display: flex;
       flex-direction: column;
@@ -606,6 +867,16 @@ export class ActivityLogDialogComponent implements OnInit {
       }
     }
 
+    .empty-users {
+      padding: 32px;
+      text-align: center;
+      color: var(--text-main);
+    }
+
+    .search-input {
+      box-sizing: border-box;
+    }
+
     .table-card {
       border-radius: 16px;
       overflow: hidden;
@@ -635,11 +906,13 @@ export class ActivityLogDialogComponent implements OnInit {
       border-radius: 50%;
       overflow: hidden;
       background: var(--bg-color);
-      img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-      }
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 700;
     }
 
     .status-badge {
@@ -705,8 +978,265 @@ export class ActivityLogDialogComponent implements OnInit {
   `]
 })
 export class UsersComponent implements AfterViewInit, OnInit {
-  displayedColumns: string[] = ['name', 'email', 'role', 'status', 'lastActive', 'actions'];
-  dataSource = new MatTableDataSource<UserData>(ELEMENT_DATA);
+  displayedColumns: string[] = ['select', 'name', 'email', 'role', 'status', 'lastActive', 'actions'];
+  readonly directory = inject(UsersDirectoryService);
+  readonly userService = inject(UserService);
+
+  dataSource = new MatTableDataSource<UserData>(
+    this.directory.getUsers()
+  );
+
+  notice = '';
+
+  readonly roles = USER_ROLES;
+  readonly statuses = USER_STATUSES;
+
+  searchQuery = '';
+  roleFilter = 'all';
+  statusFilter = 'all';
+
+  selectedIds = new Set<string>();
+
+  get totalUsers(): number {
+    return this.dataSource.data.length;
+  }
+
+  get activeUsers(): number {
+    return this.dataSource.data.filter(
+      user => user.status === 'Active'
+    ).length;
+  }
+
+  get inactiveUsers(): number {
+    return this.totalUsers - this.activeUsers;
+  }
+
+  get adminUsers(): number {
+    return this.dataSource.data.filter(
+      user => user.role === 'Admin'
+    ).length;
+  }
+
+  get allSelected(): boolean {
+    return this.dataSource.filteredData.length > 0 &&
+      this.dataSource.filteredData.every(
+        user => this.selectedIds.has(user.id)
+      );
+  }
+
+  get partiallySelected(): boolean {
+    return this.selectedIds.size > 0 &&
+      !this.allSelected;
+  }
+
+  toggleUser(id: string, checked: boolean): void {
+    if (!this.dataSource.filteredData.some(
+      user => user.id === id
+    )) return;
+
+    if (checked) {
+      this.selectedIds.add(id);
+    } else {
+      this.selectedIds.delete(id);
+    }
+  }
+
+  toggleAll(checked: boolean): void {
+    this.selectedIds.clear();
+
+    if (checked) {
+      for (const user of this.dataSource.filteredData) {
+        this.selectedIds.add(user.id);
+      }
+    }
+  }
+
+  clearSelection(): void {
+    this.selectedIds.clear();
+  }
+
+  setRoleFilter(value: string): void {
+    if (
+      value !== 'all' &&
+      !this.roles.some(role => role === value)
+    ) return;
+
+    this.roleFilter = value;
+    this.refreshFilters();
+  }
+
+  setStatusFilter(value: string): void {
+    if (
+      value !== 'all' &&
+      !this.statuses.some(status => status === value)
+    ) return;
+
+    this.statusFilter = value;
+    this.refreshFilters();
+  }
+
+  resetFilters(): void {
+    this.searchQuery = '';
+    this.roleFilter = 'all';
+    this.statusFilter = 'all';
+    this.refreshFilters();
+  }
+
+  private refreshFilters(): void {
+    this.selectedIds.clear();
+
+    this.dataSource.filter = JSON.stringify({
+      search: this.searchQuery.trim().toLowerCase(),
+      role: this.roleFilter,
+      status: this.statusFilter
+    });
+
+    this.dataSource.paginator?.firstPage();
+  }
+
+  bulkUpdateStatus(status: UserStatus): void {
+    if (!this.statuses.includes(status)) return;
+
+    const users = this.dataSource.data.filter(
+      user => this.selectedIds.has(user.id) &&
+        user.status !== status
+    );
+
+    const changed = this.directory.bulkStatus(
+      users.map(user => user.id), status
+    );
+
+    for (const user of users) {
+      this.activityLogService.addLog({
+        userId: user.id,
+        userName: this.actorName(),
+        action: 'Edited',
+        details: 'Changed status for ' + user.name +
+          ' to ' + status
+      });
+    }
+
+    this.reloadUsers();
+    this.clearSelection();
+    this.notice = changed + ' user(s) updated.';
+  }
+
+  bulkDeleteUsers(): void {
+    const users = this.dataSource.data.filter(
+      user => this.selectedIds.has(user.id)
+    );
+
+    if (!users.length) return;
+
+    const dialogRef = this.dialog.open(
+      ConfirmDialogComponent, {
+        width: '400px',
+        maxWidth: '95vw',
+        data: {
+          name: users.length + ' selected users'
+        }
+      }
+    );
+
+    dialogRef.afterClosed().subscribe(result => {
+      if (result !== true) return;
+
+      const existing = this.directory.getUsers().filter(
+        user => users.some(
+          selected => selected.id === user.id
+        )
+      );
+
+      const removed = this.directory.bulkDelete(
+        existing.map(user => user.id)
+      );
+
+      for (const user of existing) {
+        this.activityLogService.addLog({
+          userId: user.id,
+          userName: this.actorName(),
+          action: 'Deleted',
+          details: 'Removed user: ' + user.name
+        });
+      }
+
+      this.reloadUsers();
+      this.clearSelection();
+      this.notice = removed + ' user(s) deleted.';
+    });
+  }
+
+  private csvCell(value: string): string {
+    let safe = String(value);
+
+    if (/^\s*[=+@-]|^[\t\r\n]/.test(safe)) {
+      safe = "'" + safe;
+    }
+
+    return '"' + safe.replace(/"/g, '""') + '"';
+  }
+
+  buildCsv(): string {
+    const rows = [
+      ['ID', 'Name', 'Email', 'Role', 'Status', 'Last Active'],
+      ...this.dataSource.filteredData.map(user => [
+        user.id,
+        user.name,
+        user.email,
+        user.role,
+        user.status,
+        user.lastActive
+      ])
+    ];
+
+    return rows.map(
+      row => row.map(value => this.csvCell(value)).join(',')
+    ).join('\r\n');
+  }
+
+  exportCsv(): void {
+    const blob = new Blob(
+      [this.buildCsv()],
+      { type: 'text/csv;charset=utf-8;' }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+
+    link.href = url;
+    link.download = 'dashstack-users.csv';
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    this.notice = 'Filtered user directory exported.';
+  }
+
+  private reloadUsers(): void {
+    this.dataSource.data = this.directory.getUsers();
+
+    const visibleIds = new Set(
+      this.dataSource.filteredData.map(user => user.id)
+    );
+
+    this.selectedIds = new Set(
+      [...this.selectedIds].filter(id => visibleIds.has(id))
+    );
+  }
+
+  getInitials(name: string): string {
+    return name.trim().split(/\s+/)
+      .slice(0, 2)
+      .map(part => part.charAt(0).toUpperCase())
+      .join('');
+  }
+
+  private actorName(): string {
+    return this.userService.currentUser().name;
+  }
 
   @ViewChild(MatPaginator) paginator!: MatPaginator;
   @ViewChild(MatSort) sort!: MatSort;
@@ -717,8 +1247,24 @@ export class UsersComponent implements AfterViewInit, OnInit {
 
   ngOnInit() {
     this.dataSource.filterPredicate = (data: UserData, filter: string) => {
-      const searchStr = (data.name + ' ' + data.email + ' ' + data.role).toLowerCase();
-      return searchStr.includes(filter);
+      const criteria = JSON.parse(filter);
+
+      const search = [
+        data.name,
+        data.email,
+        data.role,
+        data.status
+      ].join(' ').toLowerCase();
+
+      return search.includes(criteria.search) &&
+        (
+          criteria.role === 'all' ||
+          data.role === criteria.role
+        ) &&
+        (
+          criteria.status === 'all' ||
+          data.status === criteria.status
+        );
     };
   }
 
@@ -729,11 +1275,8 @@ export class UsersComponent implements AfterViewInit, OnInit {
 
   applyFilter(event: Event) {
     const filterValue = (event.target as HTMLInputElement).value;
-    this.dataSource.filter = filterValue.trim().toLowerCase();
-
-    if (this.dataSource.paginator) {
-      this.dataSource.paginator.firstPage();
-    }
+    this.searchQuery = filterValue;
+    this.refreshFilters();
   }
 
   viewAllActivity() {
@@ -758,20 +1301,21 @@ export class UsersComponent implements AfterViewInit, OnInit {
 
     dialogRef.afterClosed().subscribe(result => {
       if (result) {
-        const newUser: UserData = {
-          id: (this.dataSource.data.length + 1).toString(),
-          name: result.name,
-          email: result.email,
-          role: result.role,
-          status: result.status,
-          lastActive: 'Just now'
-        };
-        this.dataSource.data = [newUser, ...this.dataSource.data];
+        const newUser = this.directory.create(result);
+
+        if (!newUser) {
+          this.notice = 'Unable to add user. Check user details.';
+          return;
+        }
+
+        this.reloadUsers();
+        this.paginator?.firstPage();
+        this.notice = 'User added successfully.';
 
         // Log activity
         this.activityLogService.addLog({
           userId: newUser.id,
-          userName: 'Admin User', // Mocking current user taking action
+          userName: this.actorName(),
           action: 'Created',
           details: `added new user: ${result.name} (${result.email})`
         });
@@ -787,17 +1331,23 @@ export class UsersComponent implements AfterViewInit, OnInit {
 
     dialogRef.afterClosed().subscribe(result => {
       if (result) {
-        const index = this.dataSource.data.findIndex(u => u.id === user.id);
-        if (index !== -1) {
-          const updatedUser: UserData = { ...user, ...result };
-          const data = [...this.dataSource.data];
-          data[index] = updatedUser;
-          this.dataSource.data = data;
+        const updatedUser = this.directory.update(
+          user.id, result
+        );
+
+        if (!updatedUser) {
+          this.notice = 'Unable to update user.';
+          return;
+        }
+
+        if (updatedUser) {
+          this.reloadUsers();
+          this.notice = 'User updated successfully.';
 
           // Log activity
           this.activityLogService.addLog({
             userId: user.id,
-            userName: 'Admin User',
+            userName: this.actorName(),
             action: 'Edited',
             details: `updated details for user: ${user.name}`
           });
@@ -813,13 +1363,16 @@ export class UsersComponent implements AfterViewInit, OnInit {
     });
 
     dialogRef.afterClosed().subscribe(result => {
-      if (result) {
-        this.dataSource.data = this.dataSource.data.filter(u => u.id !== user.id);
+      if (result === true) {
+        if (!this.directory.delete(user.id)) return;
+
+        this.reloadUsers();
+        this.notice = 'User deleted successfully.';
 
         // Log activity
         this.activityLogService.addLog({
           userId: user.id,
-          userName: 'Admin User',
+          userName: this.actorName(),
           action: 'Deleted',
           details: `removed user: ${user.name}`
         });
