@@ -4,6 +4,7 @@ import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts';
 
 @Component({
+  providers: [provideEchartsCore({ echarts })],
   selector: 'app-widget-card',
   standalone: true,
   imports: [CommonModule, NgxEchartsDirective],

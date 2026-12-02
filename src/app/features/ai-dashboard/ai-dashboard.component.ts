@@ -7,7 +7,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatDividerModule } from '@angular/material/divider';
-import { NgxEchartsModule } from 'ngx-echarts';
+import { NgxEchartsModule, provideEchartsCore } from 'ngx-echarts';
 import { EChartsOption } from 'echarts';
 import * as echarts from 'echarts';
 import {
@@ -24,6 +24,7 @@ type Period = 'Today' | 'Last 7 Days' | 'Last 30 Days' | 'Last 90 Days' | 'This 
 type Trend = 'up' | 'down' | 'flat';
 
 @Component({
+  providers: [provideEchartsCore({ echarts })],
   selector: 'app-ai-dashboard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -501,3 +501,132 @@
     }
   }
 }
+
+/* Final release UI polish */
+
+.settings-sidebar .settings-nav {
+  .nav-item {
+    min-height: 44px;
+
+    &.active {
+      color: var(--primary);
+      background: var(--primary-glow);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: -2px;
+    }
+  }
+}
+
+.avatar-controls {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+
+  .note {
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+  }
+}
+
+.avatar-actions button,
+.form-actions button {
+  &[mat-stroked-button],
+  &[mat-button] {
+    color: var(--primary);
+  }
+}
+
+.toggle-group .toggle-item {
+  align-items: center;
+  min-height: 72px;
+
+  mat-slide-toggle {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+  }
+
+  .toggle-info {
+    flex: 1;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+  }
+}
+
+.form-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 600px) {
+  .settings-sidebar .settings-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+    gap: 8px;
+    padding-bottom: 0;
+
+    .nav-item {
+      padding: 10px;
+      gap: 8px;
+      font-size: 12px;
+      white-space: normal;
+
+      svg {
+        flex-shrink: 0;
+      }
+    }
+  }
+
+  .settings-form {
+    gap: 14px;
+  }
+
+  .form-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .avatar-controls {
+    flex-basis: 100%;
+  }
+
+  .avatar-actions {
+    gap: 8px;
+  }
+
+  .form-actions {
+    gap: 8px;
+  }
+
+  .toggle-group .toggle-item {
+    gap: 12px;
+    min-height: 80px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-in,
+  .save-toast {
+    animation: none;
+  }
+
+  .settings-nav .nav-item,
+  .theme-preview {
+    transition: none;
+  }
+}
+
+/* Keep Material switch handles inside the track. */
+.toggle-item mat-slide-toggle {
+  --mat-slide-toggle-handle-width: 32px;
+  --mat-slide-toggle-handle-height: 32px;
+  --mat-slide-toggle-selected-handle-horizontal-margin: 0 4px;
+  --mat-slide-toggle-selected-with-icon-handle-horizontal-margin: 0 4px;
+  --mat-slide-toggle-selected-pressed-handle-horizontal-margin: 0 2px;
+  --mat-slide-toggle-unselected-handle-horizontal-margin: 0 8px;
+  --mat-slide-toggle-unselected-with-icon-handle-horizontal-margin: 0 4px;
+  --mat-slide-toggle-unselected-pressed-handle-horizontal-margin: 0 2px;
+}

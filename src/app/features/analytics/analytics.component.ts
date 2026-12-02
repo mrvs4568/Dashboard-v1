@@ -1,3 +1,4 @@
+import * as echarts from 'echarts';
 import { Component, ChangeDetectionStrategy, signal, computed, inject } from '@angular/core';
 
 import { MatCardModule } from '@angular/material/card';
@@ -5,7 +6,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { NgxEchartsModule } from 'ngx-echarts';
+import { NgxEchartsModule, provideEchartsCore } from 'ngx-echarts';
 import { EChartsOption } from 'echarts';
 import { ThemeService } from '../../core/services/theme.service';
 import {
@@ -22,6 +23,7 @@ import {
 } from '@lucide/angular';
 
 @Component({
+  providers: [provideEchartsCore({ echarts })],
   selector: 'app-analytics',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
