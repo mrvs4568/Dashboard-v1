@@ -40,6 +40,15 @@ function createComponent(storage = new Map()) {
   const module = { exports: {} };
 
   const mockRequire = name => {
+
+    if (name === 'ng2-charts') {
+      return {
+        BaseChartDirective: {},
+        provideCharts: () => ({}),
+        withDefaultRegisterables: () => ({})
+      };
+    }
+
     if (name === '@angular/core') {
       return {
         ...core,

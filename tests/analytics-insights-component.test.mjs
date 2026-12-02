@@ -26,6 +26,14 @@ function createComponent() {
   };
 
   const mockRequire = name => {
+
+    if (name === 'ngx-echarts') {
+      return {
+        NgxEchartsModule: {},
+        provideEchartsCore: () => ({})
+      };
+    }
+
     if (name === '@angular/core') {
       return {
         ...core,

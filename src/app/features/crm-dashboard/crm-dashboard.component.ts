@@ -5,7 +5,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatDividerModule } from '@angular/material/divider';
-import { NgxEchartsModule } from 'ngx-echarts';
+import { NgxEchartsModule, provideEchartsCore } from 'ngx-echarts';
 import { EChartsOption } from 'echarts';
 import * as echarts from 'echarts';
 import { ThemeService } from '../../core/services/theme.service';
@@ -14,6 +14,7 @@ type Period = 'day' | 'week' | 'month' | 'year';
 type ActivityFilter = 'all' | 'sales' | 'communication' | 'tasks';
 
 @Component({
+  providers: [provideEchartsCore({ echarts })],
   selector: 'app-crm-dashboard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
